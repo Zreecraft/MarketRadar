@@ -2,18 +2,11 @@
   <header class="bg-bg-card border-b border-border-color sticky top-0 z-50">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
       <div class="flex justify-between items-center h-16">
-        <!-- Logo -->
         <router-link to="/" class="flex items-center gap-2.5">
-          <div class="w-9 h-9 bg-accent rounded-xl flex items-center justify-center relative overflow-hidden">
-            <div class="w-4 h-4 border-2 border-white rounded-full"></div>
-            <div class="absolute inset-0 flex items-center justify-center">
-              <div class="w-2 h-2 bg-white rounded-full"></div>
-            </div>
-          </div>
+          <img src="../../assets/logo.svg" alt="MarketRadar" class="w-9 h-9 rounded-xl" />
           <span class="text-primary font-bold text-xl tracking-tight">MarketRadar</span>
         </router-link>
 
-        <!-- Navigation -->
         <nav class="hidden md:flex items-center gap-1">
           <router-link
             v-for="item in navItems"
@@ -28,7 +21,6 @@
           </router-link>
         </nav>
 
-        <!-- User Menu -->
         <div class="flex items-center gap-4">
           <button
             @click="toggleMobileMenu"
@@ -38,7 +30,7 @@
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
             </svg>
           </button>
-          
+
           <div class="relative">
             <button
               @click="showUserMenu = !showUserMenu"
@@ -48,8 +40,7 @@
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
               </svg>
             </button>
-            
-            <!-- Dropdown -->
+
             <transition
               enter-active-class="transition ease-out duration-100"
               enter-from-class="transform opacity-0 scale-95"
@@ -82,7 +73,6 @@
       </div>
     </div>
 
-    <!-- Mobile Menu -->
     <transition
       enter-active-class="transition ease-out duration-200"
       enter-from-class="opacity-0 -translate-y-1"
@@ -125,12 +115,15 @@ const showMobileMenu = ref(false)
 
 const navItems = [
   { path: '/', label: 'Beranda' },
-  { path: '/history', label: 'Dasbor Analisis' },
+  { path: '/history', label: 'Arsip & Pusat Data' },
+  { path: '/dashboard', label: 'Dasbor Analisis' },
   { path: '/reports', label: 'Laporan Excel' },
 ]
 
 const isActive = (path) => {
   if (path === '/') return route.path === '/'
+  if (path === '/history') return route.path === '/history'
+  if (path === '/dashboard') return route.path.startsWith('/dashboard') || route.path.startsWith('/product')
   return route.path.startsWith(path)
 }
 

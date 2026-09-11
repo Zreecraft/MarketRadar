@@ -1,39 +1,27 @@
 <template>
   <div class="min-h-screen bg-gradient-to-br from-[#F8F9FA] via-white to-[#E8F5F3] flex flex-col">
-    <!-- Header -->
     <header class="p-6">
       <router-link to="/" class="flex items-center gap-2.5 w-fit">
-        <div class="w-9 h-9 bg-accent rounded-xl flex items-center justify-center relative overflow-hidden">
-          <div class="w-4 h-4 border-2 border-white rounded-full"></div>
-          <div class="absolute inset-0 flex items-center justify-center">
-            <div class="w-2 h-2 bg-white rounded-full"></div>
-          </div>
-        </div>
+        <img src="../../assets/logo.svg" alt="MarketRadar" class="w-9 h-9 rounded-xl" />
         <span class="text-primary font-bold text-xl tracking-tight">MarketRadar</span>
       </router-link>
       <p class="text-right text-xs text-text-secondary mt-1 mr-4">Secure Gateway</p>
     </header>
 
-    <!-- Main Content -->
     <main class="flex-1 flex items-center justify-center px-4 py-8">
       <div class="w-full max-w-md animate-fade-in">
-        <!-- Login Card -->
         <div class="bg-bg-card rounded-2xl shadow-card p-8 md:p-10 border border-border-light">
-          <!-- Status Badge -->
           <div class="inline-flex items-center gap-2 bg-accent-lighter px-3 py-1.5 rounded-full text-xs text-accent font-medium mb-6">
             <span class="w-2 h-2 bg-accent rounded-full animate-pulse"></span>
             Market Intelligence Engine v4.2
           </div>
 
-          <!-- Heading -->
           <h1 class="text-2xl font-bold text-primary mb-2">Masuk ke MarketRadar</h1>
           <p class="text-text-secondary text-sm mb-8 leading-relaxed">
             Akses dasbor analitik, tren pasar real-time, dan riwayat pencarian Anda.
           </p>
 
-          <!-- Form -->
           <form @submit.prevent="handleLogin" class="space-y-5">
-            <!-- Email Field -->
             <div>
               <div class="flex justify-between items-center mb-2">
                 <label class="text-sm font-medium text-primary">Email Bisnis</label>
@@ -55,7 +43,6 @@
               </div>
             </div>
 
-            <!-- Password Field -->
             <div>
               <label class="block text-sm font-medium text-primary mb-2">Kata Sandi</label>
               <div class="relative">
@@ -67,7 +54,7 @@
                 <input
                   v-model="password"
                   :type="showPassword ? 'text' : 'password'"
-                  placeholder="••••••••"
+                  placeholder="Masukkan kata sandi"
                   class="block w-full pl-11 pr-12 py-3 bg-[#F8F9FA] border border-border-color rounded-xl text-sm text-primary placeholder-text-muted focus:ring-2 focus:ring-accent focus:border-accent focus:bg-white transition-all outline-none"
                   required
                 />
@@ -87,7 +74,6 @@
               </div>
             </div>
 
-            <!-- Remember Me & Forgot Password -->
             <div class="flex items-center justify-between pt-1">
               <label class="flex items-center gap-2.5 cursor-pointer group">
                 <input 
@@ -102,7 +88,6 @@
               </a>
             </div>
 
-            <!-- Submit Button -->
             <button
               type="submit"
               :disabled="isLoading"
@@ -124,7 +109,6 @@
             </button>
           </form>
 
-          <!-- Divider -->
           <div class="relative my-8">
             <div class="absolute inset-0 flex items-center">
               <div class="w-full border-t border-border-color"></div>
@@ -134,10 +118,9 @@
             </div>
           </div>
 
-          <!-- Social Login -->
           <button
             type="button"
-            class="w-full bg-white border border-border-color text-primary font-medium py-3 px-4 rounded-xl hover:bg-[#F8F9FA] hover:border-border-color transition-all flex items-center justify-center gap-3 shadow-sm"
+            class="w-full bg-white border border-border-color text-primary font-medium py-3 px-4 rounded-xl hover:bg-gray-50 transition-all flex items-center justify-center gap-3 shadow-sm"
           >
             <svg class="w-5 h-5" viewBox="0 0 24 24">
               <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
@@ -148,7 +131,6 @@
             Google Workspace / SSO
           </button>
 
-          <!-- Register Link -->
           <p class="text-center text-sm text-text-secondary mt-8">
             Belum memiliki akun? 
             <router-link to="/register" class="text-accent hover:text-accent-hover font-semibold transition-colors">
@@ -157,13 +139,12 @@
           </p>
         </div>
 
-        <!-- Footer Security Badge -->
         <div class="mt-6 text-center">
           <p class="text-xs text-text-muted flex items-center justify-center gap-1.5">
             <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
             </svg>
-            256-bit SSL Encrypted • Standar Keamanan Data Enterprise
+            256-bit SSL Encrypted
           </p>
         </div>
       </div>
@@ -187,12 +168,8 @@ const isLoading = ref(false)
 
 const handleLogin = async () => {
   if (!email.value || !password.value) return
-  
   isLoading.value = true
-  
-  // Simulasi API call
   await new Promise(resolve => setTimeout(resolve, 1500))
-  
   authStore.login({ email: email.value, name: 'MarketRadar User' })
   isLoading.value = false
   router.push('/')

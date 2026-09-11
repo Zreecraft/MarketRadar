@@ -1,14 +1,15 @@
 <template>
   <div class="min-h-screen flex flex-col bg-bg-main">
     <AppHeader />
-    
+
     <main class="flex-1 flex flex-col items-center justify-center px-4 py-12">
-      <!-- Badge -->
-      <div class="inline-flex items-center gap-2 bg-accent-lighter px-4 py-2 rounded-full text-sm text-accent font-medium mb-6 animate-fade-in">
-        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-        </svg>
-        Platform Intelijen Pasar Generasi Terbaru
+      <!-- Live Status Badge -->
+      <div class="inline-flex items-center gap-2.5 bg-accent-lighter px-4 py-2 rounded-full text-sm text-accent font-medium mb-6 animate-fade-in">
+        <span class="relative flex h-2.5 w-2.5">
+          <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-accent opacity-75"></span>
+          <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-accent"></span>
+        </span>
+        Engine Aktif &bull; 12,450 Data Produk Dipantau Hari Ini
       </div>
 
       <!-- Heading -->
@@ -22,7 +23,6 @@
       <!-- Search Card -->
       <div class="w-full max-w-3xl bg-bg-card rounded-2xl shadow-card border border-border-light p-6 md:p-8 animate-fade-in" style="animation-delay: 0.3s">
         <form @submit.prevent="handleSearch">
-          <!-- Search Input -->
           <div class="relative mb-4">
             <div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
               <svg class="w-6 h-6 text-text-muted" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -37,9 +37,7 @@
             />
           </div>
 
-          <!-- Filters & Button -->
           <div class="flex flex-col sm:flex-row gap-4">
-            <!-- Category Dropdown -->
             <div class="relative flex-1">
               <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
                 <svg class="w-5 h-5 text-text-muted" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -64,7 +62,6 @@
               </div>
             </div>
 
-            <!-- Segment Dropdown -->
             <div class="relative flex-1">
               <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
                 <svg class="w-5 h-5 text-text-muted" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -87,7 +84,6 @@
               </div>
             </div>
 
-            <!-- Search Button -->
             <button
               type="submit"
               :disabled="!searchKeyword || isSearching"
@@ -109,23 +105,25 @@
         </form>
       </div>
 
-      <!-- Popular Searches -->
+      <!-- Trending Keywords -->
       <div class="mt-8 text-center animate-fade-in" style="animation-delay: 0.4s">
-        <p class="text-sm text-text-muted mb-3">Pencarian Populer:</p>
+        <p class="text-sm text-text-muted mb-3">Kata Kunci Populer:</p>
         <div class="flex flex-wrap justify-center gap-2">
           <button
-            v-for="item in popularSearches"
-            :key="item"
-            @click="quickSearch(item)"
-            class="px-4 py-2 bg-white border border-border-color rounded-full text-sm text-text-secondary hover:text-accent hover:border-accent transition-all"
+            v-for="item in popularKeywords"
+            :key="item.keyword"
+            @click="quickSearch(item.keyword)"
+            class="inline-flex items-center gap-1.5 px-4 py-2 bg-white border border-slate-200 rounded-full text-sm text-slate-600 hover:border-accent hover:text-accent hover:shadow-sm transition-all"
           >
-            {{ item }}
+            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M7 17L17 7M17 7H7M17 7v10" />
+            </svg>
+            {{ item.keyword }}
           </button>
         </div>
       </div>
     </main>
 
-    <!-- Footer -->
     <footer class="py-6 text-center text-xs text-text-muted border-t border-border-light bg-bg-card">
       <p>&copy; 2024 MarketRadar. All rights reserved.</p>
     </footer>
@@ -146,7 +144,12 @@ const selectedCategory = ref('')
 const selectedSegment = ref('')
 const isSearching = ref(false)
 
-const popularSearches = ['Helm Bogo', 'Kemeja Pria', 'Skincare Lokal', 'Sepatu Running']
+const popularKeywords = [
+  { keyword: 'Skincare Pria' },
+  { keyword: 'Kemeja Linen' },
+  { keyword: 'Helm Bogo Retro' },
+  { keyword: 'Wireless Earphone' }
+]
 
 const quickSearch = (keyword) => {
   searchKeyword.value = keyword
@@ -155,22 +158,17 @@ const quickSearch = (keyword) => {
 
 const handleSearch = async () => {
   if (!searchKeyword.value) return
-  
   isSearching.value = true
-  
   searchStore.addToHistory({
     keyword: searchKeyword.value,
     category: selectedCategory.value,
     segment: selectedSegment.value
   })
-  
   searchStore.setCurrentSearch({
     keyword: searchKeyword.value,
     category: selectedCategory.value,
     segment: selectedSegment.value
   })
-  
-  // Navigate to loading page
   router.push('/loading')
 }
 </script>

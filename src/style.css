@@ -10,7 +10,6 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Custom scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
 }
@@ -25,7 +24,6 @@ body {
   background: #94a3b8;
 }
 
-/* Animations */
 @keyframes radarPulse {
   0% { transform: scale(0.8); opacity: 1; }
   50% { transform: scale(1.2); opacity: 0.5; }
