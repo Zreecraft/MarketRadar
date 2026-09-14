@@ -159,11 +159,6 @@ const quickSearch = (keyword) => {
 const handleSearch = async () => {
   if (!searchKeyword.value) return
   isSearching.value = true
-  searchStore.addToHistory({
-    keyword: searchKeyword.value,
-    category: selectedCategory.value,
-    segment: selectedSegment.value
-  })
   searchStore.setCurrentSearch({
     keyword: searchKeyword.value,
     category: selectedCategory.value,

@@ -58,8 +58,8 @@
                 </svg>
               </div>
             </div>
-            <p class="text-3xl font-bold text-primary">500</p>
-            <p class="text-xs text-accent mt-1">3 Platform E-commerce</p>
+            <p class="text-3xl font-bold text-primary">{{ totalProducts }}</p>
+            <p class="text-xs text-accent mt-1">Produk Tersimpan</p>
           </div>
           <div class="bg-bg-card rounded-xl border border-border-light p-6">
             <div class="flex items-center justify-between mb-4">
@@ -70,8 +70,8 @@
                 </svg>
               </div>
             </div>
-            <p class="text-3xl font-bold text-primary">~45m</p>
-            <p class="text-xs text-accent mt-1">Akses instan dari cache</p>
+            <p class="text-3xl font-bold text-primary">~{{ estimatedTimeSaved }}m</p>
+            <p class="text-xs text-accent mt-1">Estimasi waktu hemat</p>
           </div>
         </div>
 
@@ -89,9 +89,8 @@
                 </div>
                 <p class="text-sm text-text-secondary mb-2 ml-5.5">{{ item.category || 'Semua Kategori' }}</p>
                 <div class="flex flex-wrap items-center gap-4 text-xs text-text-muted ml-5.5">
-                  <span>{{ item.productCount || Math.floor(Math.random() * 100 + 50) }} Produk</span>
-                  <span>{{ formatDate(item.date) }}</span>
-                  <span>3 Marketplace</span>
+                  <span>{{ item.product_count || 0 }} Produk</span>
+                  <span>{{ formatDate(item.created_at) }}</span>
                 </div>
               </div>
               <div class="flex items-center gap-3 ml-5.5 lg:ml-0">
@@ -155,7 +154,7 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import AppHeader from '../components/layout/AppHeader.vue'
 import { useSearchStore } from '../stores/search'
@@ -166,6 +165,10 @@ const searchStore = useSearchStore()
 const searchQuery = ref('')
 const filterCategory = ref('')
 
+onMounted(() => {
+  searchStore.fetchHistory()
+})
+
 const filteredHistory = computed(() => {
   return searchStore.searchHistory.filter(item => {
     const matchesSearch = !searchQuery.value ||
@@ -174,6 +177,14 @@ const filteredHistory = computed(() => {
       item.category?.toLowerCase().includes(filterCategory.value)
     return matchesSearch && matchesCategory
   })
+})
+
+const totalProducts = computed(() => {
+  return searchStore.searchHistory.reduce((sum, item) => sum + (item.product_count || 0), 0)
+})
+
+const estimatedTimeSaved = computed(() => {
+  return searchStore.searchHistory.length * 15
 })
 
 const formatDate = (dateString) => {
@@ -189,20 +200,20 @@ const formatDate = (dateString) => {
   return date.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })
 }
 
-const openAnalysis = (item) => {
-  searchStore.setCurrentSearch(item)
+const openAnalysis = async (item) => {
+  await searchStore.openSearch(item.id)
   router.push('/dashboard')
 }
 
-const deleteHistory = (id) => {
+const deleteHistory = async (id) => {
   if (confirm('Hapus riwayat pencarian ini?')) {
-    searchStore.removeFromHistory(id)
+    await searchStore.deleteSearch(id)
   }
 }
 
-const clearAllHistory = () => {
+const clearAllHistory = async () => {
   if (confirm('Hapus semua riwayat pencarian?')) {
-    searchStore.clearHistory()
+    await searchStore.clearHistory()
   }
 }
 </script>

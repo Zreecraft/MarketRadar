@@ -105,8 +105,27 @@ const statuses = [
 
 let statusIndex = 0
 let interval
+let searchResult = null
 
-onMounted(() => {
+onMounted(async () => {
+  const keyword = searchStore.currentSearch?.keyword
+  if (!keyword) {
+    router.push('/')
+    return
+  }
+
+  try {
+    const data = await searchStore.search(
+      keyword,
+      searchStore.currentSearch?.category || '',
+      searchStore.currentSearch?.segment || ''
+    )
+    searchResult = { success: true, data }
+  } catch (e) {
+    console.error('Search error:', e)
+    searchResult = { success: false, error: e }
+  }
+
   interval = setInterval(() => {
     if (statusIndex < statuses.length) {
       const status = statuses[statusIndex]
@@ -118,9 +137,18 @@ onMounted(() => {
       statusIndex++
     } else {
       clearInterval(interval)
-      setTimeout(() => {
-        router.push('/dashboard')
-      }, 500)
+      const waitAndNavigate = () => {
+        if (searchResult) {
+          if (searchResult.success) {
+            router.push('/dashboard')
+          } else {
+            router.push('/history')
+          }
+        } else {
+          setTimeout(waitAndNavigate, 500)
+        }
+      }
+      waitAndNavigate()
     }
   }, 1500)
 })

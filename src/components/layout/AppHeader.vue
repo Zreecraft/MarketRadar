@@ -116,14 +116,12 @@ const showMobileMenu = ref(false)
 const navItems = [
   { path: '/', label: 'Beranda' },
   { path: '/history', label: 'Arsip & Pusat Data' },
-  { path: '/dashboard', label: 'Dasbor Analisis' },
   { path: '/reports', label: 'Laporan Excel' },
 ]
 
 const isActive = (path) => {
   if (path === '/') return route.path === '/'
   if (path === '/history') return route.path === '/history'
-  if (path === '/dashboard') return route.path.startsWith('/dashboard') || route.path.startsWith('/product')
   return route.path.startsWith(path)
 }
 

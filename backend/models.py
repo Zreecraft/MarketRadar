@@ -1,0 +1,54 @@
+from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey, Text
+from sqlalchemy.orm import relationship
+from datetime import datetime, timezone
+from database import Base
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id = Column(Integer, primary_key=True, index=True)
+    email = Column(String(255), unique=True, index=True, nullable=False)
+    name = Column(String(255), nullable=False)
+    hashed_password = Column(String(255), nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+    searches = relationship("SearchHistory", back_populates="user", cascade="all, delete-orphan")
+
+
+class SearchHistory(Base):
+    __tablename__ = "search_history"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    keyword = Column(String(255), nullable=False)
+    category = Column(String(100), default="Semua Kategori")
+    segment = Column(String(100), default="Semua Segmen")
+    product_count = Column(Integer, default=0)
+    total_products = Column(Integer, default=0)
+    avg_price = Column(Float, default=0)
+    market_volume = Column(String(50), default="0")
+    top_velocity = Column(String(50), default="0%")
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+    user = relationship("User", back_populates="searches")
+    products = relationship("Product", back_populates="search", cascade="all, delete-orphan")
+
+
+class Product(Base):
+    __tablename__ = "products"
+
+    id = Column(Integer, primary_key=True, index=True)
+    search_id = Column(Integer, ForeignKey("search_history.id"), nullable=False)
+    name = Column(String(500), nullable=False)
+    price = Column(Integer, default=0)
+    sold_count = Column(Integer, default=0)
+    rating = Column(Float, default=0)
+    review_count = Column(Integer, default=0)
+    shop_name = Column(String(255), default="")
+    image_url = Column(Text, default="")
+    shopee_url = Column(Text, default="")
+    velocity = Column(String(50), default="0%/jam")
+    scraped_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+    search = relationship("SearchHistory", back_populates="products")

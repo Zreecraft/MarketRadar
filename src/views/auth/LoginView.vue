@@ -22,6 +22,13 @@
           </p>
 
           <form @submit.prevent="handleLogin" class="space-y-5">
+            <!-- Error Message -->
+            <div v-if="errorMsg" class="bg-red-50 border border-red-200 text-red-700 text-sm px-4 py-3 rounded-xl flex items-center gap-2">
+              <svg class="w-5 h-5 text-red-500 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+              </svg>
+              {{ errorMsg }}
+            </div>
             <div>
               <div class="flex justify-between items-center mb-2">
                 <label class="text-sm font-medium text-primary">Email Bisnis</label>
@@ -165,13 +172,19 @@ const password = ref('')
 const rememberMe = ref(false)
 const showPassword = ref(false)
 const isLoading = ref(false)
+const errorMsg = ref('')
 
 const handleLogin = async () => {
   if (!email.value || !password.value) return
   isLoading.value = true
-  await new Promise(resolve => setTimeout(resolve, 1500))
-  authStore.login({ email: email.value, name: 'MarketRadar User' })
-  isLoading.value = false
-  router.push('/')
+  errorMsg.value = ''
+  try {
+    await authStore.login(email.value, password.value)
+    router.push('/')
+  } catch (e) {
+    errorMsg.value = e.response?.data?.detail || 'Login gagal. Pastikan email dan kata sandi benar.'
+  } finally {
+    isLoading.value = false
+  }
 }
 </script>

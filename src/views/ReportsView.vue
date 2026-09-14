@@ -131,11 +131,7 @@ import AppHeader from '../components/layout/AppHeader.vue'
 
 const searchQuery = ref('')
 
-const reports = ref([
-  { id: 1, name: 'Analisis Mouse Gaming - September', category: 'Aksesoris Komputer', date: '28 Sep 2024, 14:20', size: '2.4 MB' },
-  { id: 2, name: 'Tren Keyboard Mechanical Q3', category: 'Periferal Input', date: '24 Sep 2024, 09:15', size: '4.1 MB' },
-  { id: 3, name: 'Evaluasi Webcam & Headset Agustus', category: 'Aksesoris Video', date: '01 Sep 2024, 16:45', size: '5.8 MB' }
-])
+const reports = ref([])
 
 const totalStorage = computed(() => {
   const totalMB = reports.value.reduce((acc, r) => acc + parseFloat(r.size), 0)
