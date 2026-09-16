@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey, Text
+from sqlalchemy import Column, Integer, String, Float, DateTime, Boolean, ForeignKey, Text
 from sqlalchemy.orm import relationship
 from datetime import datetime, timezone
 from database import Base
@@ -11,6 +11,8 @@ class User(Base):
     email = Column(String(255), unique=True, index=True, nullable=False)
     name = Column(String(255), nullable=False)
     hashed_password = Column(String(255), nullable=False)
+    crawl_hour = Column(Integer, default=9)
+    last_active_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
     searches = relationship("SearchHistory", back_populates="user", cascade="all, delete-orphan")
@@ -29,6 +31,8 @@ class SearchHistory(Base):
     avg_price = Column(Float, default=0)
     market_volume = Column(String(50), default="0")
     top_velocity = Column(String(50), default="0%")
+    auto_crawl = Column(Boolean, default=False)
+    last_crawled_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
     user = relationship("User", back_populates="searches")
@@ -49,6 +53,12 @@ class Product(Base):
     image_url = Column(Text, default="")
     shopee_url = Column(Text, default="")
     velocity = Column(String(50), default="0%/jam")
+    description = Column(Text, default="")
+    product_category = Column(String(255), default="")
+    condition = Column(String(50), default="")
+    weight = Column(String(50), default="")
+    variants = Column(Text, default="")
+    stock = Column(Integer, default=0)
     scraped_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
     search = relationship("SearchHistory", back_populates="products")

@@ -14,4 +14,4 @@ USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTM
 
 # ScraperAPI - daftar gratis di https://www.scraperapi.com/
 # Free tier: 5000 requests/bulan
-SCRAPER_API_KEY = os.getenv("SCRAPER_API_KEY", "a243386011d867ed079eeb1289027a16")
+SCRAPER_API_KEY = os.getenv("SCRAPER_API_KEY", "81523b10034eeaf066a08afb28004d0d")

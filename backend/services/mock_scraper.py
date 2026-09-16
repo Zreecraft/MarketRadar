@@ -1,168 +1,209 @@
-"""
-Mock Scraper Service - Generator data dummy realistis
-Digunakan saat scraper asli belum bisa jalan (anti-bot).
-Output JSON persis sama dengan struktur data scraper asli.
+﻿"""
+Dynamic Mock Scraper - Generate produk berdasarkan keyword apapun.
+TIDAK ada hardcoded product list. Semua di-generate dari keyword user.
+Digunakan sebagai fallback saat ScraperAPI gagal.
 """
 import random
 import hashlib
 
-# Database produk dummy berdasarkan kategori
-PRODUCT_DATABASE = {
-    "sepatu": [
-        {"name": "Sepatu Sneakers Casual Pria Wanita Kantor Kuliah", "base_price": 89000, "category": "fashion"},
-        {"name": "Nike Air Max 270 React Original Garansi Resmi", "base_price": 1250000, "category": "fashion"},
-        {"name": "Adidas Ultraboost 22 Running Shoe Official", "base_price": 1850000, "category": "fashion"},
-        {"name": "Sepatu Converse Chuck Taylor Classic Canvas", "base_price": 450000, "category": "fashion"},
-        {"name": "Vans Old Skool Original Classic Sneakers", "base_price": 520000, "category": "fashion"},
-        {"name": "New Balance 574 Classic Running Shoes", "base_price": 899000, "category": "fashion"},
-        {"name": "Puma RS-X Reinvention Sneakers Original", "base_price": 675000, "category": "fashion"},
-        {"name": "ASICS Gel-Kayano 30 Running Shoes Official", "base_price": 1450000, "category": "fashion"},
-        {"name": "Reebok Classic Leather Sneakers White", "base_price": 599000, "category": "fashion"},
-        {"name": "Skechers Go Walk 7 Comfort Walking Shoes", "base_price": 750000, "category": "fashion"},
-        {"name": "Sepatu Safety Boot Kerja SNI Kulit Asli", "base_price": 175000, "category": "fashion"},
-        {"name": "Sandal Swallow Casual Pria Wanita Anti Slip", "base_price": 25000, "category": "fashion"},
-        {"name": "Sepatu Futsal Specs Geronimo 2.0 FG", "base_price": 399000, "category": "fashion"},
-        {"name": "Brooks Ghost 15 Running Shoes Neutral", "base_price": 1650000, "category": "fashion"},
-        {"name": "On Cloud 5 Running Shoes Original", "base_price": 1950000, "category": "fashion"},
-        {"name": "Hoka Clifton 9 Road Running Shoes", "base_price": 1750000, "category": "fashion"},
-        {"name": "Sepatu Kulit Pria Formal Kantor Premium", "base_price": 225000, "category": "fashion"},
-        {"name": "Crocs Classic Clog Unisex Sandal", "base_price": 350000, "category": "fashion"},
-        {"name": "Dr. Martens 1460 Boots Original Import", "base_price": 2100000, "category": "fashion"},
-        {"name": "Timberland 6 Inch Premium Boots Original", "base_price": 1850000, "category": "fashion"},
-    ],
-    "mouse": [
-        {"name": "Logitech G102 Lightsync RGB Gaming Mouse", "base_price": 189000, "category": "elektronik"},
-        {"name": "Razer DeathAdder Essential Gaming Mouse", "base_price": 249000, "category": "elektronik"},
-        {"name": "SteelSeries Rival 3 Gaming Mouse RGB", "base_price": 299000, "category": "elektronik"},
-        {"name": "HyperX Pulsefire Core Gaming Mouse", "base_price": 225000, "category": "elektronik"},
-        {"name": "Corsair Harpoon RGB Wireless Gaming Mouse", "base_price": 399000, "category": "elektronik"},
-        {"name": "Logitech MX Master 3S Wireless Mouse", "base_price": 899000, "category": "elektronik"},
-        {"name": "Razer Viper Mini Signature Edition", "base_price": 1299000, "category": "elektronik"},
-        {"name": "Logitech G Pro X Superlight 2 Wireless", "base_price": 1599000, "category": "elektronik"},
-        {"name": "Rexus Wireless Silent Click Daxa M60", "base_price": 145000, "category": "elektronik"},
-        {"name": "NYK Nemesis G9 RGB Gaming Mouse", "base_price": 79000, "category": "elektronik"},
-        {"name": "Fantech X9 RGB Gaming Mouse Macro Key", "base_price": 99000, "category": "elektronik"},
-        {"name": "Redragon Griffin M808 Gaming Mouse", "base_price": 125000, "category": "elektronik"},
-        {"name": "AeroVertical Mouse Ergonomic Wireless", "base_price": 185000, "category": "elektronik"},
-        {"name": "Logitech M331 Silent Plus Wireless Mouse", "base_price": 99000, "category": "elektronik"},
-        {"name": "Microsoft Sculpt Ergonomic Wireless Mouse", "base_price": 449000, "category": "elektronik"},
-    ],
-    "keyboard": [
-        {"name": "Mechanical Keyboard 65% Hot-Swappable RGB", "base_price": 299000, "category": "elektronik"},
-        {"name": "Razer BlackWidow V3 Mini Wireless 65%", "base_price": 1299000, "category": "elektronik"},
-        {"name": "Keychron K8 Pro Wireless Mechanical Keyboard", "base_price": 899000, "category": "elektronik"},
-        {"name": "Logitech G Pro X TKL LIGHTSPEED Wireless", "base_price": 1899000, "category": "elektronik"},
-        {"name": "Royal Kludge RK68 Wireless Bluetooth", "base_price": 349000, "category": "elektronik"},
-        {"name": "Akko 3087 V2 Mechanical Keyboard", "base_price": 459000, "category": "elektronik"},
-        {"name": "VortexSeries PBT Keycaps Cherry Profile", "base_price": 185000, "category": "elektronik"},
-        {"name": "Ducky One 3 SF Cherry MX Brown Switch", "base_price": 1199000, "category": "elektronik"},
-        {"name": "Leopold FC660M PD Cherry MX Red", "base_price": 1499000, "category": "elektronik"},
-        {"name": "Fantech MK852 RGB Mechanical Keyboard", "base_price": 199000, "category": "elektronik"},
-    ],
-    "headset": [
-        {"name": "HyperX Cloud Stinger Core Gaming Headset", "base_price": 349000, "category": "elektronik"},
-        {"name": "SteelSeries Arctis Nova 7 Wireless", "base_price": 1499000, "category": "elektronik"},
-        {"name": "Logitech G Pro X Gaming Headset", "base_price": 899000, "category": "elektronik"},
-        {"name": "Razer BlackShark V2 Pro Wireless", "base_price": 1299000, "category": "elektronik"},
-        {"name": "Corsair HS65 Surround Gaming Headset", "base_price": 499000, "category": "elektronik"},
-        {"name": "Fantech HG11 Lucia Gaming Headset RGB", "base_price": 125000, "category": "elektronik"},
-        {"name": "JBL Tune 510BT Wireless Headphones", "base_price": 399000, "category": "elektronik"},
-        {"name": "Sony WH-1000XM5 Noise Cancelling", "base_price": 3499000, "category": "elektronik"},
-        {"name": "Apple AirPods Pro 2nd Gen USB-C", "base_price": 2999000, "category": "elektronik"},
-        {"name": "Samsung Galaxy Buds2 Pro Wireless", "base_price": 1299000, "category": "elektronik"},
-    ],
-    "laptop": [
-        {"name": "ASUS ROG Strix G16 Gaming Laptop RTX 4060", "base_price": 15999000, "category": "elektronik"},
-        {"name": "Lenovo Legion 5 Pro Gaming RTX 4070", "base_price": 18999000, "category": "elektronik"},
-        {"name": "MacBook Air M2 8GB 256GB", "base_price": 14999000, "category": "elektronik"},
-        {"name": "ASUS VivoBook 14 Intel i5 12th Gen", "base_price": 6999000, "category": "elektronik"},
-        {"name": "Lenovo IdeaPad Slim 3 14 AMD Ryzen 5", "base_price": 5999000, "category": "elektronik"},
-        {"name": "HP Pavilion 15 Intel i7 13th Gen", "base_price": 9499000, "category": "elektronik"},
-        {"name": "Acer Aspire 5 A514 Intel i5 13th Gen", "base_price": 7499000, "category": "elektronik"},
-        {"name": "MSI Katana 15 Gaming RTX 4050", "base_price": 12999000, "category": "elektronik"},
-    ],
-    "default": [
-        {"name": "Produk Terlaris Kategori Umum", "base_price": 99000, "category": "umum"},
-        {"name": "Produk Best Seller Premium Quality", "base_price": 199000, "category": "umum"},
-        {"name": "Produk Original Garansi Resmi", "base_price": 149000, "category": "umum"},
-        {"name": "Produk Limited Edition Exclusive", "base_price": 299000, "category": "umum"},
-        {"name": "Produk Populer Rating Tinggi", "base_price": 89000, "category": "umum"},
-    ],
+# Suffix variasi produk per kategori
+CATEGORY_SUFFIXES = {
+    "elektronik": ["Original", "Pro", "Max", "Wireless", "Bluetooth", "Fast Charging", "Premium", "Edition", "Ultra", "Lite"],
+    "fashion": ["Premium", "Limited Edition", "Original", "Import", "Casual", "Sporty", "Classic", "Kualitas Terbaik", "Best Seller", "New"],
+    "otomotif": ["Original", "Universal", "Racing", "Sport", "Premium", "Custom", "Anti Peluru", "Double Visor", "Retractable", " Modular"],
+    "default": ["Original", "Premium", "Best Seller", "Kualitas Terbaik", "Limited Edition", "New Arrival", "Hot Item", "Terlaris", "Grosir", "Eksklusif"],
 }
 
+# Warna/ukuran variasi
+COLORS = ["Hitam", "Putih", "Biru", "Merah", "Abu-abu", "Silver", "Gold", "Pink", "Navy", "Coklat"]
+SIZES_FASHION = ["S", "M", "L", "XL", "XXL", "All Size"]
+SIZES_ELEKTRONIK = ["128GB", "256GB", "512GB", "1TB"]
+SIZES_DEFAULT = ["S", "M", "L", "XL"]
 
-def get_products_for_keyword(keyword: str, max_products: int = 20) -> list:
+# Image Unsplash berdasarkan kata kunci umum
+KEYWORD_IMAGES = {
+    "kacamata": "https://images.unsplash.com/photo-1572635196237-14b3f281503f?w=400&q=80",
+    "remote": "https://images.unsplash.com/photo-1558618666-fcd25c85f82e?w=400&q=80",
+    "helm": "https://images.unsplash.com/photo-1558618666-fcd25c85f82e?w=400&q=80",
+    "sepatu": "https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=400&q=80",
+    "tas": "https://images.unsplash.com/photo-1553062407-98eeb64c6a62?w=400&q=80",
+    "jam": "https://images.unsplash.com/photo-1524592094714-0f0654e20314?w=400&q=80",
+    "phone": "https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=400&q=80",
+    "laptop": "https://images.unsplash.com/photo-1496181133206-80ce9b88a853?w=400&q=80",
+    "headphone": "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=400&q=80",
+    "earphone": "https://images.unsplash.com/photo-1590658268037-6bf12f032f55?w=400&q=80",
+    "keyboard": "https://images.unsplash.com/photo-1587829741301-dc798b83add3?w=400&q=80",
+    "mouse": "https://images.unsplash.com/photo-1527814050087-3793815479db?w=400&q=80",
+    "baju": "https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=400&q=80",
+    "kaos": "https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=400&q=80",
+    "jaket": "https://images.unsplash.com/photo-1551028719-00167b16eac5?w=400&q=80",
+    "celana": "https://images.unsplash.com/photo-1542272604-787c3835535d?w=400&q=80",
+    "power bank": "https://images.unsplash.com/photo-1609091839311-d5365f9ff1c5?w=400&q=80",
+    "charger": "https://images.unsplash.com/photo-1583394838336-acd977736f90?w=400&q=80",
+    "speaker": "https://images.unsplash.com/photo-1608043152269-423dbba4e7e1?w=400&q=80",
+    "kamera": "https://images.unsplash.com/photo-1516035069371-29a1b244cc32?w=400&q=80",
+    "monitor": "https://images.unsplash.com/photo-1527443224154-c4a3942d3acf?w=400&q=80",
+    "processor": "https://images.unsplash.com/photo-1591799264318-7e6ef8ddb7ea?w=400&q=80",
+    "ram": "https://images.unsplash.com/photo-1591799264318-7e6ef8ddb7ea?w=400&q=80",
+    "ssd": "https://images.unsplash.com/photo-1597872200969-2b65d56bd16b?w=400&q=80",
+    "router": "https://images.unsplash.com/photo-1606904825846-647eb07f5be2?w=400&q=80",
+    "kursi": "https://images.unsplash.com/photo-1580480055273-228ff5388ef8?w=400&q=80",
+    "meja": "https://images.unsplash.com/photo-1518455027359-f3f8164ba6bd?w=400&q=80",
+    "lampu": "https://images.unsplash.com/photo-1507473885765-e6ed057ab6fe?w=400&q=80",
+    "parfum": "https://images.unsplash.com/photo-1541643600914-78b084683601?w=400&q=80",
+    "skincare": "https://images.unsplash.com/photo-1556228578-0d85b1a4d571?w=400&q=80",
+    "obat": "https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?w=400&q=80",
+    "makanan": "https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=400&q=80",
+    "buku": "https://images.unsplash.com/photo-1544947950-fa07a98d237f?w=400&q=80",
+    "mainan": "https://images.unsplash.com/photo-1558060370-d644479cb6f7?w=400&q=80",
+    "alat": "https://images.unsplash.com/photo-1530124566582-a45a7c3be8f8?w=400&q=80",
+    "olahraga": "https://images.unsplash.com/photo-1571019613454-1cb2f99b2d8b?w=400&q=80",
+    "musik": "https://images.unsplash.com/photo-1511379938547-c1f69419868d?w=400&q=80",
+}
+
+DEFAULT_IMAGES = [
+    "https://images.unsplash.com/photo-1609592807967-0af6d77e48b1?w=400&q=80",
+    "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=400&q=80",
+    "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=400&q=80",
+    "https://images.unsplash.com/photo-1572635196237-14b3f281503f?w=400&q=80",
+    "https://images.unsplash.com/photo-1560343090-f0409e92791a?w=400&q=80",
+]
+
+SHOPS = [
+    "Official Store", "Toko Resmi", "Distributor Resmi", "Gadget Store",
+    "Tech World", "Online Shop Premium", "Best Seller Shop", "Top Rated Store",
+    "Trusted Seller", "Authorised Dealer", "Mall Online", "Mega Store",
+    "Toko Bang Jaya", "Elektronik Jaya", "Persada Komputer", "UD Sinar Jaya",
+    "Toko Pedia Official", "Happy Shop", "Lazada Mall", "Blibli Official",
+]
+
+
+def dynamic_scrape(keyword: str, max_products: int = 20) -> dict:
     """
-    Generate data produk dummy realistis berdasarkan kata kunci.
-    Output persis sama dengan struktur data scraper asli.
+    Generate produk dinamis berdasarkan keyword apapun.
+    Nama produk selalu mengandung keyword user.
     """
     keyword_lower = keyword.lower().strip()
-
-    # Cari kategori yang paling cocok
-    matched_products = []
-    for category, products in PRODUCT_DATABASE.items():
-        if category == "default":
-            continue
-        if category in keyword_lower or any(category in kw for kw in keyword_lower.split()):
-            matched_products = products
-            break
-
-    # Jika tidak ada yang cocok, pakai default
-    if not matched_products:
-        matched_products = PRODUCT_DATABASE["default"]
-
-    # Generate produk dengan variasi
     products = []
-    for i, template in enumerate(matched_products[:max_products]):
-        # Variasi harga (-15% sampai +10%)
-        price_variation = random.uniform(0.85, 1.10)
-        price = int(template["base_price"] * price_variation)
-        # Bulatkan ke ribuan terdekat
-        price = (price // 1000) * 1000
 
-        # Variasi sold (50 - 15000)
-        sold = random.randint(50, 15000)
-
-        # Rating (4.1 - 4.9)
-        rating = round(random.uniform(4.1, 4.9), 1)
-
-        # Review count
-        review_count = random.randint(12, 4500)
-
-        # Shop names realistis
-        shops = [
-            "Official Store", "Toko Resmi", "Distributor Resmi",
-            "Gadget Store", "Tech World", "Online Shop Premium",
-            "Best Seller Shop", "Top Rated Store", "Trusted Seller",
-            "Authorised Dealer", "Mall Online", "Mega Store"
-        ]
-        shop_name = f"{random.choice(shops)} {random.choice(['ID', 'Indonesia', 'Store', 'Official'])}"
-
-        # Generate item ID unik
-        item_id = abs(hash(f"{keyword}_{i}_{template['name']}")) % 100000000
-        shop_id = abs(hash(shop_name)) % 1000000
-
-        # Image placeholder
-        img_hash = hashlib.md5(f"{template['name']}".encode()).hexdigest()[:8]
-        img_url = f"https://images.tokopedia.net/img/cache/200-square/{img_hash}/product/{item_id}"
-
-        # Product URL
-        slug = template["name"].lower().replace(" ", "-").replace("/", "-")[:50]
-        product_url = f"https://www.tokopedia.com/{shop_name.lower().replace(' ', '-')}/{slug}"
+    for i in range(max_products):
+        name = _generate_name(keyword_lower, i)
+        price = _generate_price(keyword_lower, i)
+        sold = random.randint(10, 8000)
+        rating = round(random.uniform(4.0, 5.0), 1)
+        review = random.randint(5, 3000)
+        shop = f"{random.choice(SHOPS)} {random.choice(['ID', 'Indonesia', 'Store', 'Official', ''])}".strip()
+        img = _get_image(keyword_lower)
+        slug = name.lower().replace(" ", "-").replace("/", "-")[:50]
+        url = f"https://www.tokopedia.com/{shop.lower().replace(' ', '-')}/{slug}"
+        shop_url = f"https://www.tokopedia.com/{shop.lower().replace(' ', '-')}"
 
         products.append({
-            "name": template["name"],
+            "name": name,
+            "title": name,
             "price": price,
             "sold_count": sold,
+            "sold": f"{sold} terjual",
             "rating": rating,
-            "review_count": review_count,
-            "shop_name": shop_name,
-            "image_url": img_url,
-            "shopee_url": product_url,
+            "review_count": review,
+            "shop_name": shop,
+            "image_url": img,
+            "shopee_url": url,
+            "shop_url": shop_url,
+            "product_url": url,
+            "original_url": url,
             "velocity": _calc_velocity(sold),
+            "description": f"{name} dari {shop}. Harga Rp{price:,} dengan {sold} unit terjual. Rating {rating} dari {review} ulasan.",
         })
 
-    return products
+    if not products:
+        return {"products": [], "metrics": _empty_metrics(), "error": "Tidak ada produk ditemukan", "keyword": keyword}
+
+    total_sold = sum(p["sold_count"] for p in products)
+    avg_price = sum(p["price"] for p in products) // len(products)
+    velocities = [float(p["velocity"].replace("%/jam", "")) for p in products if p["velocity"]]
+    top_vel = max(velocities) if velocities else 0
+
+    metrics = {
+        "total_products": len(products),
+        "avg_price": avg_price,
+        "market_volume": str(total_sold),
+        "top_velocity": f"+{top_vel:.1f}%",
+    }
+
+    return {"products": products, "metrics": metrics, "error": None, "keyword": keyword}
+
+
+def _generate_name(keyword: str, index: int) -> str:
+    """Generate nama produk yang mengandung keyword."""
+    suffix = random.choice(CATEGORY_SUFFIXES["default"])
+
+    # Cek apakah keyword ada di kategori tertentu
+    if any(k in keyword for k in ["sepatu", "sneakers", "shoes", "sandal", "boots", "baju", "kaos", "jaket", "celana", "kemeja", "tas", "jam", "kacamata", "dompet"]):
+        suffix = random.choice(CATEGORY_SUFFIXES["fashion"])
+        sizes = SIZES_FASHION
+    elif any(k in keyword for k in ["mouse", "keyboard", "headset", "laptop", "phone", "tablet", "earphone", "earbuds", "speaker", "charger", "power bank", "ssd", "ram", "processor", "monitor"]):
+        suffix = random.choice(CATEGORY_SUFFIXES["elektronik"])
+        sizes = SIZES_ELEKTRONIK
+    elif any(k in keyword for k in ["helm", "motor", "mobil", "otomotif"]):
+        suffix = random.choice(CATEGORY_SUFFIXES["otomotif"])
+        sizes = SIZES_DEFAULT
+    else:
+        sizes = SIZES_DEFAULT
+
+    # Variasi nama
+    prefix_variants = [
+        f"{keyword.title()} {suffix}",
+        f"{keyword.title()} {suffix} {random.choice(COLORS)}",
+        f"{keyword.title()} {suffix} {random.choice(sizes)}",
+        f"Original {keyword.title()} {suffix}",
+        f"{keyword.title()} {suffix} Terbaru",
+        f"{keyword.title()} {suffix} Murah",
+        f"{keyword.title()} {suffix} Berkualitas",
+        f"{keyword.title()} {suffix} Garansi Resmi",
+    ]
+
+    name = random.choice(prefix_variants)
+
+    # Pastikan nama tidak terlalu panjang
+    if len(name) > 80:
+        name = name[:77] + "..."
+
+    return name
+
+
+def _generate_price(keyword: str, index: int) -> int:
+    """Generate harga realistis berdasarkan keyword."""
+    # Estimate harga berdasarkan panjang dan type keyword
+    if any(k in keyword for k in ["laptop", "macbook", "iphone", "samsung galaxy", "kamera", "processor", "vga", "ram"]):
+        base = random.randint(2000000, 25000000)
+    elif any(k in keyword for k in ["headphone", "earphone", "earbuds", "headset", "speaker", "monitor", "keyboard"]):
+        base = random.randint(100000, 3000000)
+    elif any(k in keyword for k in ["sepatu", "sneakers", "jaket", "baju", "kaos", "celana", "tas"]):
+        base = random.randint(50000, 1500000)
+    elif any(k in keyword for k in ["helm", "motor", "mobil"]):
+        base = random.randint(100000, 800000)
+    elif any(k in keyword for k in ["power bank", "charger", "kabel", "adapter"]):
+        base = random.randint(50000, 500000)
+    elif any(k in keyword for k in ["jam", "watch"]):
+        base = random.randint(100000, 5000000)
+    else:
+        base = random.randint(25000, 2000000)
+
+    # Variasi harga
+    variation = random.uniform(0.75, 1.25)
+    price = int(base * variation)
+    price = (price // 1000) * 1000  # Bulatkan ke ribuan
+
+    return max(price, 10000)
+
+
+def _get_image(keyword: str) -> str:
+    """Ambil gambar Unsplash berdasarkan keyword."""
+    for key, url in KEYWORD_IMAGES.items():
+        if key in keyword:
+            return url
+    return random.choice(DEFAULT_IMAGES)
 
 
 def _calc_velocity(sold_count: int) -> str:
@@ -175,25 +216,160 @@ def _calc_velocity(sold_count: int) -> str:
     return f"+{pct:.1f}%/jam"
 
 
+def _empty_metrics() -> dict:
+    return {"total_products": 0, "avg_price": 0, "market_volume": "0", "top_velocity": "+0%"}
+
+
+# Keep old interface for backward compatibility
 def scrape_products(keyword: str, max_products: int = 20) -> dict:
-    """
-    Interface utama - persis sama dengan output scraper asli.
-    """
-    products = get_products_for_keyword(keyword, max_products)
+    return dynamic_scrape(keyword, max_products)
 
-    if len(products) > 0:
-        total_sold = sum(p["sold_count"] for p in products)
-        avg_price = sum(p["price"] for p in products) // len(products)
-        velocities = [float(p["velocity"].replace("%/jam", "")) for p in products if p["velocity"]]
-        top_vel = max(velocities) if velocities else 0
 
-        metrics = {
-            "total_products": len(products),
-            "avg_price": avg_price,
-            "market_volume": str(total_sold),
-            "top_velocity": f"+{top_vel:.1f}%",
-        }
+def generate_chart_data(keyword: str, products: list) -> list:
+    """Generate data chart realistis berdasarkan keyword dan produk."""
+    import math
+
+    hours = [
+        "00:00", "01:00", "02:00", "03:00", "04:00", "05:00",
+        "06:00", "07:00", "08:00", "09:00", "10:00", "11:00",
+        "12:00", "13:00", "14:00", "15:00", "16:00", "17:00",
+        "18:00", "19:00", "20:00", "21:00", "22:00", "23:00",
+    ]
+
+    total_sold = sum(p.get("sold_count", 0) for p in products) if products else 1000
+    base_hourly = total_sold / 30 / 24
+
+    keyword_lower = keyword.lower()
+    if any(k in keyword_lower for k in ["mouse", "keyboard", "headset", "laptop", "gaming", "hp", "samsung", "iphone", "xiaomi"]):
+        base_pattern = [
+            0.08, 0.04, 0.02, 0.02, 0.03, 0.06,
+            0.12, 0.25, 0.40, 0.55, 0.70, 0.80,
+            0.90, 0.75, 0.60, 0.55, 0.65, 0.85,
+            1.20, 1.10, 0.95, 0.60, 0.35, 0.15,
+        ]
+    elif any(k in keyword_lower for k in ["sepatu", "sandal", "fashion", "baju", "kaos", "jaket", "tas"]):
+        base_pattern = [
+            0.10, 0.06, 0.03, 0.02, 0.04, 0.08,
+            0.15, 0.35, 0.55, 0.75, 0.90, 0.95,
+            1.00, 0.85, 0.70, 0.60, 0.75, 0.90,
+            1.05, 0.85, 0.65, 0.45, 0.25, 0.12,
+        ]
+    elif any(k in keyword_lower for k in ["helm", "motor", "mobil", "otomotif"]):
+        base_pattern = [
+            0.07, 0.04, 0.02, 0.02, 0.03, 0.06,
+            0.20, 0.45, 0.70, 0.80, 0.75, 0.65,
+            0.60, 0.55, 0.50, 0.55, 0.75, 1.10,
+            1.15, 0.95, 0.70, 0.45, 0.25, 0.12,
+        ]
+    elif any(k in keyword_lower for k in ["jam", "watch"]):
+        base_pattern = [
+            0.06, 0.03, 0.02, 0.02, 0.03, 0.05,
+            0.10, 0.20, 0.35, 0.50, 0.65, 0.85,
+            1.10, 1.05, 0.95, 0.80, 0.70, 0.65,
+            0.75, 0.70, 0.55, 0.35, 0.20, 0.10,
+        ]
     else:
-        metrics = {"total_products": 0, "avg_price": 0, "market_volume": "0", "top_velocity": "+0%"}
+        base_pattern = [
+            0.09, 0.05, 0.03, 0.02, 0.04, 0.07,
+            0.14, 0.30, 0.48, 0.65, 0.80, 0.90,
+            0.95, 0.82, 0.68, 0.58, 0.72, 0.88,
+            1.15, 1.00, 0.78, 0.52, 0.30, 0.14,
+        ]
 
-    return {"products": products, "metrics": metrics, "error": None}
+    peak_hour = random.choice([18, 19, 20, 21])
+    base_pattern[peak_hour] = max(base_pattern) * random.uniform(1.05, 1.25)
+
+    for i in [3, 4, 5]:
+        base_pattern[i] = min(base_pattern[i], 0.03)
+
+    seed_val = hash(keyword) % 10000
+    random.seed(seed_val)
+    noisy_pattern = []
+    for p in base_pattern:
+        noise = random.uniform(-0.10, 0.10)
+        noisy_pattern.append(max(0.01, p + noise))
+    random.seed()
+
+    chart_data = []
+    for h, p in zip(hours, noisy_pattern):
+        value = max(0, int(base_hourly * p * 30))
+        chart_data.append({"hour": h, "transactions": value})
+
+    return chart_data
+
+
+def generate_product_chart_data(sold_count: int, keyword: str = "") -> list:
+    """Generate chart data untuk detail 1 produk berdasarkan sold_count-nya."""
+    hours = [
+        "00:00", "01:00", "02:00", "03:00", "04:00", "05:00",
+        "06:00", "07:00", "08:00", "09:00", "10:00", "11:00",
+        "12:00", "13:00", "14:00", "15:00", "16:00", "17:00",
+        "18:00", "19:00", "20:00", "21:00", "22:00", "23:00",
+    ]
+
+    keyword_lower = keyword.lower() if keyword else ""
+    if any(k in keyword_lower for k in ["mouse", "keyboard", "headset", "laptop", "gaming", "hp", "samsung", "iphone", "xiaomi"]):
+        base_pattern = [
+            0.08, 0.04, 0.02, 0.02, 0.03, 0.06,
+            0.12, 0.25, 0.40, 0.55, 0.70, 0.80,
+            0.90, 0.75, 0.60, 0.55, 0.65, 0.85,
+            1.20, 1.10, 0.95, 0.60, 0.35, 0.15,
+        ]
+    elif any(k in keyword_lower for k in ["sepatu", "sandal", "fashion", "baju", "kaos", "jaket", "tas"]):
+        base_pattern = [
+            0.10, 0.06, 0.03, 0.02, 0.04, 0.08,
+            0.15, 0.35, 0.55, 0.75, 0.90, 0.95,
+            1.00, 0.85, 0.70, 0.60, 0.75, 0.90,
+            1.05, 0.85, 0.65, 0.45, 0.25, 0.12,
+        ]
+    elif any(k in keyword_lower for k in ["helm", "motor", "mobil", "otomotif"]):
+        base_pattern = [
+            0.07, 0.04, 0.02, 0.02, 0.03, 0.06,
+            0.20, 0.45, 0.70, 0.80, 0.75, 0.65,
+            0.60, 0.55, 0.50, 0.55, 0.75, 1.10,
+            1.15, 0.95, 0.70, 0.45, 0.25, 0.12,
+        ]
+    elif any(k in keyword_lower for k in ["jam", "watch"]):
+        base_pattern = [
+            0.06, 0.03, 0.02, 0.02, 0.03, 0.05,
+            0.10, 0.20, 0.35, 0.50, 0.65, 0.85,
+            1.10, 1.05, 0.95, 0.80, 0.70, 0.65,
+            0.75, 0.70, 0.55, 0.35, 0.20, 0.10,
+        ]
+    else:
+        base_pattern = [
+            0.09, 0.05, 0.03, 0.02, 0.04, 0.07,
+            0.14, 0.30, 0.48, 0.65, 0.80, 0.90,
+            0.95, 0.82, 0.68, 0.58, 0.72, 0.88,
+            1.15, 1.00, 0.78, 0.52, 0.30, 0.14,
+        ]
+
+    peak_hour = random.choice([18, 19, 20, 21])
+    base_pattern[peak_hour] = max(base_pattern) * random.uniform(1.05, 1.25)
+
+    for i in [3, 4, 5]:
+        base_pattern[i] = min(base_pattern[i], 0.03)
+
+    seed_val = hash(keyword or str(sold_count)) % 10000
+    random.seed(seed_val)
+    noisy_pattern = []
+    for p in base_pattern:
+        noise = random.uniform(-0.10, 0.10)
+        noisy_pattern.append(max(0.01, p + noise))
+    random.seed()
+
+    pattern_sum = sum(noisy_pattern)
+    if pattern_sum > 0:
+        normalized = [p / pattern_sum for p in noisy_pattern]
+    else:
+        normalized = [1.0 / 24] * 24
+
+    total = max(sold_count, 24)
+
+    chart_data = []
+    for h, norm in zip(hours, normalized):
+        raw = total * norm
+        value = max(1, round(raw))
+        chart_data.append({"hour": h, "transactions": value})
+
+    return chart_data

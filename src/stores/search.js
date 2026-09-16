@@ -9,8 +9,12 @@ export const useSearchStore = defineStore('search', () => {
   const currentMetrics = ref(null)
   const currentChartData = ref([])
   const isLoading = ref(false)
+  const isSyncing = ref(false)
   const error = ref(null)
   const scraperError = ref(null)
+
+  const autoCrawlHour = ref(9)
+  const autoCrawlKeywords = ref([])
 
   async function fetchHistory() {
     try {
@@ -72,6 +76,7 @@ export const useSearchStore = defineStore('search', () => {
         market_volume: res.data.search.market_volume,
         top_velocity: res.data.search.top_velocity,
       }
+      currentChartData.value = res.data.chart_data || []
     } catch (e) {
       error.value = e.response?.data?.detail || 'Gagal membuka riwayat'
       console.error('Open search error:', e)
@@ -106,6 +111,60 @@ export const useSearchStore = defineStore('search', () => {
     currentSearch.value = search
   }
 
+  async function syncSearch(searchId) {
+    isSyncing.value = true
+    try {
+      console.log('[Sync] Syncing search:', searchId)
+      const res = await api.post(`/search/${searchId}/sync`)
+      console.log('[Sync] Response:', res.data)
+      currentProducts.value = res.data.products
+      currentMetrics.value = res.data.metrics
+      currentChartData.value = res.data.chart_data
+      await fetchHistory()
+      return res.data
+    } catch (e) {
+      const msg = e.response?.data?.detail || 'Gagal melakukan sync data.'
+      console.error('[Sync] Error:', msg)
+      throw e
+    } finally {
+      isSyncing.value = false
+    }
+  }
+
+  async function fetchAutoCrawlSettings() {
+    try {
+      const res = await api.get('/search/auto-crawl/settings')
+      autoCrawlHour.value = res.data.crawl_hour
+      autoCrawlKeywords.value = res.data.keywords
+    } catch (e) {
+      console.error('[AutoCrawl] Fetch error:', e)
+    }
+  }
+
+  async function saveAutoCrawlSettings() {
+    try {
+      const keywords = autoCrawlKeywords.value.map(kw => ({
+        search_id: kw.search_id,
+        auto_crawl: kw.auto_crawl,
+      }))
+      await api.put('/search/auto-crawl/settings', {
+        crawl_hour: autoCrawlHour.value,
+        keywords,
+      })
+      await fetchAutoCrawlSettings()
+    } catch (e) {
+      console.error('[AutoCrawl] Save error:', e)
+      throw e
+    }
+  }
+
+  function toggleAutoCrawlKeyword(searchId) {
+    const kw = autoCrawlKeywords.value.find(k => k.search_id === searchId)
+    if (kw) {
+      kw.auto_crawl = !kw.auto_crawl
+    }
+  }
+
   return {
     searchHistory,
     currentSearch,
@@ -113,8 +172,11 @@ export const useSearchStore = defineStore('search', () => {
     currentMetrics,
     currentChartData,
     isLoading,
+    isSyncing,
     error,
     scraperError,
+    autoCrawlHour,
+    autoCrawlKeywords,
     fetchHistory,
     search,
     openSearch,
@@ -122,5 +184,9 @@ export const useSearchStore = defineStore('search', () => {
     clearHistory,
     clearError,
     setCurrentSearch,
+    syncSearch,
+    fetchAutoCrawlSettings,
+    saveAutoCrawlSettings,
+    toggleAutoCrawlKeyword,
   }
 })

@@ -1,0 +1,135 @@
+"""
+Auto-Crawl Scheduler - APScheduler background job untuk auto-crawling Tokopedia.
+- Sequential: satu keyword per satu, tunggu selesai
+- Auto-pause: skip user inaktif >14 hari
+- Overwrite: hapus produk lama, insert baru
+"""
+import sys
+import os
+from datetime import datetime, timezone, timedelta
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from apscheduler.schedulers.background import BackgroundScheduler
+from database import SessionLocal
+from models import User, SearchHistory, Product
+from scraper.adapter import scrape_products
+
+scheduler = BackgroundScheduler()
+
+
+def init_scheduler():
+    scheduler.add_job(auto_crawl_job, "cron", minute=0, id="auto_crawl")
+    scheduler.start()
+    print("[Scheduler] APScheduler started - auto-crawl check setiap menit ke-0")
+
+
+def shutdown_scheduler():
+    if scheduler.running:
+        scheduler.shutdown(wait=False)
+        print("[Scheduler] APScheduler stopped")
+
+
+def auto_crawl_job():
+    db = SessionLocal()
+    try:
+        now = datetime.now(timezone.utc)
+        current_hour = now.hour
+
+        users = db.query(User).filter(User.crawl_hour == current_hour).all()
+
+        if not users:
+            return
+
+        total_keywords = 0
+        total_success = 0
+        total_failed = 0
+
+        for user in users:
+            if user.last_active_at:
+                last_active = user.last_active_at
+                if last_active.tzinfo is None:
+                    last_active = last_active.replace(tzinfo=timezone.utc)
+                inactive_days = (now - last_active).days
+                if inactive_days > 14:
+                    db.query(SearchHistory).filter(
+                        SearchHistory.user_id == user.id,
+                        SearchHistory.auto_crawl == True,
+                    ).update({"auto_crawl": False})
+                    db.commit()
+                    print(
+                        f"[AutoCrawl] PAUSE {user.name} - inaktif {inactive_days} hari"
+                    )
+                    continue
+
+            keywords = (
+                db.query(SearchHistory)
+                .filter(
+                    SearchHistory.user_id == user.id,
+                    SearchHistory.auto_crawl == True,
+                )
+                .all()
+            )
+
+            if not keywords:
+                continue
+
+            print(
+                f"[AutoCrawl] User '{user.name}': {len(keywords)} keyword untuk di-crawl"
+            )
+
+            for search in keywords:
+                total_keywords += 1
+                try:
+                    print(f"[AutoCrawl]   Crawling '{search.keyword}'...")
+                    result = scrape_products(search.keyword, 20)
+
+                    db.query(Product).filter(
+                        Product.search_id == search.id
+                    ).delete()
+
+                    for p in result["products"]:
+                        db.add(
+                            Product(
+                                search_id=search.id,
+                                name=p["name"],
+                                price=p["price"],
+                                sold_count=p["sold_count"],
+                                rating=p["rating"],
+                                review_count=p["review_count"],
+                                shop_name=p["shop_name"],
+                                image_url=p["image_url"],
+                                shopee_url=p["shopee_url"],
+                                velocity=p["velocity"],
+                                description=p.get("description", ""),
+                            )
+                        )
+
+                    search.last_crawled_at = now
+                    search.product_count = len(result["products"])
+                    if result.get("metrics"):
+                        search.total_products = result["metrics"]["total_products"]
+                        search.avg_price = result["metrics"]["avg_price"]
+                        search.market_volume = result["metrics"]["market_volume"]
+                        search.top_velocity = result["metrics"]["top_velocity"]
+                    db.commit()
+
+                    total_success += 1
+                    print(
+                        f"[AutoCrawl]   OK '{search.keyword}': {len(result['products'])} produk"
+                    )
+
+                except Exception as e:
+                    db.rollback()
+                    total_failed += 1
+                    print(f"[AutoCrawl]   ERR '{search.keyword}': {e}")
+
+        if total_keywords > 0:
+            print(
+                f"[AutoCrawl] Selesai: {total_success}/{total_keywords} berhasil, {total_failed} gagal"
+            )
+
+    except Exception as e:
+        print(f"[AutoCrawl] Fatal error: {e}")
+    finally:
+        db.close()

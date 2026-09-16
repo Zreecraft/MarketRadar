@@ -32,3 +32,24 @@ api.interceptors.response.use(
 )
 
 export default api
+
+export async function downloadExcel(searchId, filename) {
+  const token = localStorage.getItem('token')
+  const response = await fetch(`http://localhost:8000/api/export/${searchId}`, {
+    headers: {
+      'Authorization': `Bearer ${token}`,
+    },
+  })
+  if (!response.ok) {
+    throw new Error('Gagal mengunduh file')
+  }
+  const blob = await response.blob()
+  const url = window.URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename || 'MarketRadar.xlsx'
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  window.URL.revokeObjectURL(url)
+}

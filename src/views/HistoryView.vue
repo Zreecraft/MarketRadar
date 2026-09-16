@@ -75,6 +75,40 @@
           </div>
         </div>
 
+        <!-- Auto-Crawl Settings -->
+        <div v-if="filteredHistory.length > 0" class="bg-bg-card rounded-xl border border-border-light p-6 mb-6">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-3">
+            <div class="flex items-center gap-3">
+              <span class="text-sm font-bold text-primary">Auto Sync:</span>
+              <span class="text-xs text-text-muted">Centang keyword → pilih jam → Simpan</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="text-sm text-text-secondary">Jam:</span>
+              <select
+                v-model.number="crawlHour"
+                class="border border-border-color rounded-lg px-3 py-1.5 text-sm text-primary bg-[#F8F9FA] focus:ring-2 focus:ring-accent outline-none cursor-pointer"
+              >
+                <option v-for="h in 24" :key="h-1" :value="h-1">
+                  {{ String(h-1).padStart(2, '0') }}:00
+                </option>
+              </select>
+              <button
+                @click="handleSaveAutoCrawl"
+                :disabled="isSavingAutoCrawl"
+                class="bg-accent hover:bg-accent-hover text-white px-4 py-1.5 rounded-lg text-sm font-semibold transition-all disabled:opacity-50"
+              >
+                {{ isSavingAutoCrawl ? 'Menyimpan...' : 'Simpan' }}
+              </button>
+            </div>
+          </div>
+          <div v-if="isAutoSyncEnabled" class="flex items-center gap-2 text-xs text-text-secondary mt-1">
+            <span class="w-2 h-2 bg-green-400 rounded-full animate-pulse"></span>
+            Auto-sync aktif · Tiap jam {{ String(crawlHour).padStart(2, '0') }}:00
+            <span class="text-text-muted ml-2">· Tidur otomatis jika web tidak dibuka &gt;14 hari</span>
+          </div>
+          <p v-if="autoSyncSaved" class="text-xs text-green-600 mt-2">Pengaturan tersimpan!</p>
+        </div>
+
         <div class="space-y-3">
           <div
             v-for="item in filteredHistory"
@@ -84,16 +118,30 @@
             <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div class="flex-1">
                 <div class="flex items-center gap-3 mb-1">
-                  <div class="w-2.5 h-2.5 bg-accent rounded-full"></div>
+                  <label class="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      :checked="getAutoCrawlStatus(item.id)"
+                      @change="toggleKeyword(item.id)"
+                      class="w-4 h-4 accent-accent rounded"
+                    />
+                    <div class="w-2.5 h-2.5 bg-accent rounded-full"></div>
+                  </label>
                   <h3 class="text-lg font-bold text-primary">{{ item.keyword }}</h3>
+                  <span
+                    v-if="getAutoCrawlStatus(item.id)"
+                    class="px-2 py-0.5 bg-green-50 text-green-600 text-xs font-medium rounded-full"
+                  >
+                    Auto
+                  </span>
                 </div>
-                <p class="text-sm text-text-secondary mb-2 ml-5.5">{{ item.category || 'Semua Kategori' }}</p>
-                <div class="flex flex-wrap items-center gap-4 text-xs text-text-muted ml-5.5">
+                <p class="text-sm text-text-secondary mb-2 ml-9">{{ item.category || 'Semua Kategori' }}</p>
+                <div class="flex flex-wrap items-center gap-4 text-xs text-text-muted ml-9">
                   <span>{{ item.product_count || 0 }} Produk</span>
                   <span>{{ formatDate(item.created_at) }}</span>
                 </div>
               </div>
-              <div class="flex items-center gap-3 ml-5.5 lg:ml-0">
+              <div class="flex items-center gap-3 ml-9 lg:ml-0">
                 <button
                   @click="deleteHistory(item.id)"
                   class="px-3 py-1.5 text-xs text-danger hover:bg-red-50 rounded-lg transition-colors"
@@ -164,9 +212,21 @@ const searchStore = useSearchStore()
 
 const searchQuery = ref('')
 const filterCategory = ref('')
+const isSavingAutoCrawl = ref(false)
+const autoSyncSaved = ref(false)
+
+const isAutoSyncEnabled = computed(() => {
+  return searchStore.autoCrawlKeywords.some(kw => kw.auto_crawl)
+})
+
+const crawlHour = computed({
+  get: () => searchStore.autoCrawlHour,
+  set: (val) => { searchStore.autoCrawlHour = val },
+})
 
 onMounted(() => {
   searchStore.fetchHistory()
+  searchStore.fetchAutoCrawlSettings()
 })
 
 const filteredHistory = computed(() => {
@@ -214,6 +274,36 @@ const deleteHistory = async (id) => {
 const clearAllHistory = async () => {
   if (confirm('Hapus semua riwayat pencarian?')) {
     await searchStore.clearHistory()
+  }
+}
+
+const getAutoCrawlStatus = (searchId) => {
+  const kw = searchStore.autoCrawlKeywords.find(k => k.search_id === searchId)
+  return kw ? kw.auto_crawl : false
+}
+
+const toggleKeyword = (searchId) => {
+  searchStore.toggleAutoCrawlKeyword(searchId)
+}
+
+const toggleGlobalAutoSync = () => {
+  const allEnabled = searchStore.autoCrawlKeywords.every(kw => kw.auto_crawl)
+  searchStore.autoCrawlKeywords.forEach(kw => {
+    kw.auto_crawl = !allEnabled
+  })
+}
+
+const handleSaveAutoCrawl = async () => {
+  isSavingAutoCrawl.value = true
+  autoSyncSaved.value = false
+  try {
+    await searchStore.saveAutoCrawlSettings()
+    autoSyncSaved.value = true
+    setTimeout(() => { autoSyncSaved.value = false }, 3000)
+  } catch (e) {
+    alert('Gagal menyimpan pengaturan auto-crawl')
+  } finally {
+    isSavingAutoCrawl.value = false
   }
 }
 </script>

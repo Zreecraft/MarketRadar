@@ -84,28 +84,16 @@ const router = useRouter()
 const searchStore = useSearchStore()
 
 const progress = ref(0)
-const currentStatus = ref('Mengumpulkan data penjualan dari marketplace...')
-const currentSubstatus = ref('Sistem sedang melakukan scraping data secara real-time')
+const currentStatus = ref('Menghubungkan ke Tokopedia...')
+const currentSubstatus = ref('Sedang mengambil data produk secara real-time')
 
 const platforms = ref([
-  { name: 'Tokopedia', label: 'Sinkronisasi', status: 'pending' },
-  { name: 'Shopee', label: 'Pembersihan', status: 'pending' },
-  { name: 'TikTok', label: 'Agregasi', status: 'pending' }
+  { name: 'Tokopedia', label: 'Scraping', status: 'pending' },
+  { name: 'Apify', label: 'Proses', status: 'pending' },
+  { name: 'Dashboard', label: 'Menyiapkan', status: 'pending' }
 ])
 
-const statuses = [
-  { progress: 15, status: 'Menginisialisasi koneksi ke marketplace...', platform: 0, platformStatus: 'active' },
-  { progress: 30, status: 'Mengambil data 100 produk teratas...', platform: 0, platformStatus: 'active' },
-  { progress: 45, status: 'Menghitung Sales Velocity per jam...', platform: 0, platformStatus: 'done' },
-  { progress: 60, status: 'Membersihkan format data harga...', platform: 1, platformStatus: 'active' },
-  { progress: 75, status: 'Menganalisis tren penjualan 24 jam...', platform: 1, platformStatus: 'done' },
-  { progress: 90, status: 'Mengagregasi data dari TikTok Shop...', platform: 2, platformStatus: 'active' },
-  { progress: 100, status: 'Selesai! Menyiapkan dashboard...', platform: 2, platformStatus: 'done' }
-]
-
-let statusIndex = 0
-let interval
-let searchResult = null
+let animInterval = null
 
 onMounted(async () => {
   const keyword = searchStore.currentSearch?.keyword
@@ -114,46 +102,56 @@ onMounted(async () => {
     return
   }
 
+  // Step 1: Mulai scraping (tunggu SELESAI)
+  platforms.value[0].status = 'active'
+  currentStatus.value = 'Scraping Tokopedia untuk "' + keyword + '"...'
+  currentSubstatus.value = 'Apify sedang mengambil data real-time (~10 detik)'
+
+  let searchData = null
   try {
-    const data = await searchStore.search(
+    searchData = await searchStore.search(
       keyword,
       searchStore.currentSearch?.category || '',
       searchStore.currentSearch?.segment || ''
     )
-    searchResult = { success: true, data }
   } catch (e) {
-    console.error('Search error:', e)
-    searchResult = { success: false, error: e }
+    console.error('[Loading] Search error:', e)
   }
 
-  interval = setInterval(() => {
-    if (statusIndex < statuses.length) {
-      const status = statuses[statusIndex]
-      progress.value = status.progress
-      currentStatus.value = status.status
-      if (status.platform !== undefined) {
-        platforms.value[status.platform].status = status.platformStatus
-      }
-      statusIndex++
-    } else {
-      clearInterval(interval)
-      const waitAndNavigate = () => {
-        if (searchResult) {
-          if (searchResult.success) {
-            router.push('/dashboard')
-          } else {
-            router.push('/history')
-          }
-        } else {
-          setTimeout(waitAndNavigate, 500)
-        }
-      }
-      waitAndNavigate()
-    }
-  }, 1500)
+  // Step 2: Scraping selesai, mulai animasi
+  platforms.value[0].status = 'done'
+  platforms.value[1].status = 'active'
+  currentStatus.value = 'Data berhasil diambil!'
+  currentSubstatus.value = 'Memproses data produk...'
+  progress.value = 60
+
+  await new Promise(r => setTimeout(r, 800))
+
+  platforms.value[1].status = 'done'
+  platforms.value[2].status = 'active'
+  currentStatus.value = 'Menyiapkan Dashboard...'
+  currentSubstatus.value = 'Data siap ditampilkan'
+  progress.value = 90
+
+  await new Promise(r => setTimeout(r, 600))
+
+  progress.value = 100
+  currentStatus.value = 'Selesai!'
+  currentSubstatus.value = ''
+
+  await new Promise(r => setTimeout(r, 400))
+
+  // Step 3: Navigate ke dashboard
+  if (searchData && searchData.products && searchData.products.length > 0) {
+    console.log('[Loading] Navigasi ke dashboard dengan', searchData.products.length, 'produk')
+    router.push('/dashboard')
+  } else {
+    console.warn('[Loading] Tidak ada produk, tetap ke dashboard')
+    router.push('/dashboard')
+  }
 })
 
 onUnmounted(() => {
-  if (interval) clearInterval(interval)
+  if (animInterval) clearInterval(animInterval)
 })
 </script>

@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
+from datetime import datetime, timezone
 from database import get_db
 from models import User
 from schemas import UserRegister, UserLogin, UserResponse, TokenResponse
@@ -43,6 +44,8 @@ def require_auth(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User tidak ditemukan.",
         )
+    user.last_active_at = datetime.now(timezone.utc)
+    db.commit()
     return user
 
 
@@ -82,6 +85,8 @@ def login(data: UserLogin, db: Session = Depends(get_db)):
         )
 
     token = create_access_token({"sub": str(user.id)})
+    user.last_active_at = datetime.now(timezone.utc)
+    db.commit()
     return TokenResponse(
         access_token=token,
         token_type="bearer",
