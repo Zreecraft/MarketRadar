@@ -62,3 +62,17 @@ class Product(Base):
     scraped_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
     search = relationship("SearchHistory", back_populates="products")
+    reviews = relationship("Review", back_populates="product", cascade="all, delete-orphan")
+
+
+class Review(Base):
+    __tablename__ = "reviews"
+
+    id = Column(Integer, primary_key=True, index=True)
+    product_id = Column(Integer, ForeignKey("products.id"), nullable=False)
+    username = Column(String(255), default="")
+    rating = Column(Float, default=0)
+    comment = Column(Text, default="")
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+    product = relationship("Product", back_populates="reviews")

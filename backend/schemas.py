@@ -98,10 +98,22 @@ class ProductResponse(BaseModel):
         )
 
 
+class ReviewResponse(BaseModel):
+    id: int
+    username: str
+    rating: float
+    comment: str
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
 class ProductDetailResponse(BaseModel):
     product: ProductResponse
     chart_data: list[ChartDataPoint] = []
     competitors: list[ProductResponse] = []
+    reviews: list[ReviewResponse] = []
 
 
 class SearchHistoryResponse(BaseModel):

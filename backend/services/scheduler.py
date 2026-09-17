@@ -12,8 +12,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from database import SessionLocal
-from models import User, SearchHistory, Product
-from scraper.adapter import scrape_products
+from models import User, SearchHistory, Product, Review
+from scraper.adapter import scrape_search
 
 scheduler = BackgroundScheduler()
 
@@ -33,8 +33,9 @@ def shutdown_scheduler():
 def auto_crawl_job():
     db = SessionLocal()
     try:
-        now = datetime.now(timezone.utc)
-        current_hour = now.hour
+        now_utc = datetime.now(timezone.utc)
+        now_wib = now_utc + timedelta(hours=7)
+        current_hour = now_wib.hour
 
         users = db.query(User).filter(User.crawl_hour == current_hour).all()
 
@@ -50,16 +51,14 @@ def auto_crawl_job():
                 last_active = user.last_active_at
                 if last_active.tzinfo is None:
                     last_active = last_active.replace(tzinfo=timezone.utc)
-                inactive_days = (now - last_active).days
+                inactive_days = (now_utc - last_active).days
                 if inactive_days > 14:
                     db.query(SearchHistory).filter(
                         SearchHistory.user_id == user.id,
                         SearchHistory.auto_crawl == True,
                     ).update({"auto_crawl": False})
                     db.commit()
-                    print(
-                        f"[AutoCrawl] PAUSE {user.name} - inaktif {inactive_days} hari"
-                    )
+                    print(f"[AutoCrawl] PAUSE {user.name} - inaktif {inactive_days} hari")
                     continue
 
             keywords = (
@@ -74,19 +73,20 @@ def auto_crawl_job():
             if not keywords:
                 continue
 
-            print(
-                f"[AutoCrawl] User '{user.name}': {len(keywords)} keyword untuk di-crawl"
-            )
+            print(f"[AutoCrawl] User '{user.name}': {len(keywords)} keyword")
 
             for search in keywords:
                 total_keywords += 1
                 try:
                     print(f"[AutoCrawl]   Crawling '{search.keyword}'...")
-                    result = scrape_products(search.keyword, 20)
+                    result = scrape_search(search.keyword, 10)
 
-                    db.query(Product).filter(
-                        Product.search_id == search.id
-                    ).delete()
+                    db.query(Review).filter(
+                        Review.product_id.in_(
+                            db.query(Product.id).filter(Product.search_id == search.id)
+                        )
+                    ).delete(synchronize_session=False)
+                    db.query(Product).filter(Product.search_id == search.id).delete()
 
                     for p in result["products"]:
                         db.add(
@@ -105,7 +105,7 @@ def auto_crawl_job():
                             )
                         )
 
-                    search.last_crawled_at = now
+                    search.last_crawled_at = now_utc
                     search.product_count = len(result["products"])
                     if result.get("metrics"):
                         search.total_products = result["metrics"]["total_products"]
@@ -115,9 +115,7 @@ def auto_crawl_job():
                     db.commit()
 
                     total_success += 1
-                    print(
-                        f"[AutoCrawl]   OK '{search.keyword}': {len(result['products'])} produk"
-                    )
+                    print(f"[AutoCrawl]   OK '{search.keyword}': {len(result['products'])} produk")
 
                 except Exception as e:
                     db.rollback()
@@ -125,9 +123,7 @@ def auto_crawl_job():
                     print(f"[AutoCrawl]   ERR '{search.keyword}': {e}")
 
         if total_keywords > 0:
-            print(
-                f"[AutoCrawl] Selesai: {total_success}/{total_keywords} berhasil, {total_failed} gagal"
-            )
+            print(f"[AutoCrawl] Selesai: {total_success}/{total_keywords} berhasil, {total_failed} gagal")
 
     except Exception as e:
         print(f"[AutoCrawl] Fatal error: {e}")

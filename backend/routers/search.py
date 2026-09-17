@@ -1,14 +1,68 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 import asyncio
+import time
 from database import get_db
-from models import SearchHistory, Product, User
+from models import SearchHistory, Product, Review, User
 from schemas import SearchRequest, SearchApiResponse, ProductResponse, MetricsResponse, ChartDataPoint, SyncResponse, AutoCrawlRequest, AutoCrawlSettingsResponse, AutoCrawlKeywordResponse
 from routers.auth import require_auth
-from scraper.adapter import scrape_products as scrape_shopee
+from scraper.adapter import scrape_search, scrape_reviews
 from services.mock_scraper import generate_chart_data
 
 router = APIRouter(prefix="/api", tags=["search"])
+
+
+def _save_products(db, search_record, products_data):
+    """Simpan produk ke DB."""
+    for p in products_data:
+        product = Product(
+            search_id=search_record.id,
+            name=p["name"],
+            price=p["price"],
+            sold_count=p["sold_count"],
+            rating=p["rating"],
+            review_count=p["review_count"],
+            shop_name=p["shop_name"],
+            image_url=p["image_url"],
+            shopee_url=p["shopee_url"],
+            velocity=p["velocity"],
+            description=p.get("description", ""),
+        )
+        db.add(product)
+    db.commit()
+
+
+def _update_ratings_from_reviews(db, search_id):
+    """Fetch 10 review per produk untuk update rating real dari Tokopedia."""
+    products = db.query(Product).filter(Product.search_id == search_id).all()
+    updated = 0
+    for product in products:
+        if not product.shopee_url:
+            continue
+        try:
+            reviews = scrape_reviews(product.shopee_url, max_reviews=10)
+            if reviews:
+                valid_ratings = [r["rating"] for r in reviews if r["rating"] > 0]
+                if valid_ratings:
+                    avg_rating = sum(valid_ratings) / len(valid_ratings)
+                    product.rating = round(avg_rating, 1)
+                    product.review_count = len(reviews)
+                    updated += 1
+
+                    for r in reviews[:5]:
+                        db.add(Review(
+                            product_id=product.id,
+                            username=r["username"],
+                            rating=r["rating"],
+                            comment=r["comment"],
+                        ))
+            time.sleep(1)
+        except Exception as e:
+            print(f"[RatingUpdate] Error for product {product.id}: {e}")
+
+    db.commit()
+    print(f"[RatingUpdate] Updated {updated}/{len(products)} rating")
+    return updated
 
 
 @router.post("/search", response_model=SearchApiResponse)
@@ -17,7 +71,6 @@ async def search_products(
     db: Session = Depends(get_db),
     user: User = Depends(require_auth),
 ):
-    # Selalu hapus cache lama untuk keyword yang sama, paksa scrape baru
     existing = (
         db.query(SearchHistory)
         .filter(
@@ -28,13 +81,18 @@ async def search_products(
         .first()
     )
     if existing:
+        db.query(Review).filter(
+            Review.product_id.in_(
+                db.query(Product.id).filter(Product.search_id == existing.id)
+            )
+        ).delete(synchronize_session=False)
         db.query(Product).filter(Product.search_id == existing.id).delete()
         db.delete(existing)
         db.commit()
 
-    print(f"[Search] Scraping Tokopedia via Apify untuk: {data.keyword}")
-    result = await asyncio.to_thread(scrape_shopee, data.keyword, 20)
-    print(f"[Search] Result: {len(result['products'])} produk, error={result.get('error')}")
+    print(f"[Search] Scraping: {data.keyword}")
+    result = await asyncio.to_thread(scrape_search, data.keyword, 10)
+    print(f"[Search] Result: {len(result['products'])} produk")
 
     search_record = SearchHistory(
         user_id=user.id,
@@ -51,31 +109,12 @@ async def search_products(
     db.commit()
     db.refresh(search_record)
 
-    for p in result["products"]:
-        product = Product(
-            search_id=search_record.id,
-            name=p["name"],
-            price=p["price"],
-            sold_count=p["sold_count"],
-            rating=p["rating"],
-            review_count=p["review_count"],
-            shop_name=p["shop_name"],
-            image_url=p["image_url"],
-            shopee_url=p["shopee_url"],
-            velocity=p["velocity"],
-            description=p.get("description", ""),
-        )
-        db.add(product)
-    db.commit()
-    print(f"[Search] Saved {len(result['products'])} produk ke DB, search_id={search_record.id}")
+    _save_products(db, search_record, result["products"])
+    print(f"[Search] Saved {len(result['products'])} produk, search_id={search_record.id}")
 
-    products = (
-        db.query(Product)
-        .filter(Product.search_id == search_record.id)
-        .all()
-    )
-    print(f"[Search] DB query: {len(products)} products found for search_id={search_record.id}")
+    await asyncio.to_thread(_update_ratings_from_reviews, db, search_record.id)
 
+    products = db.query(Product).filter(Product.search_id == search_record.id).all()
     chart_data_raw = generate_chart_data(data.keyword, result["products"])
     chart_data = [ChartDataPoint(**d) for d in chart_data_raw]
 
@@ -109,9 +148,14 @@ async def sync_search(
             detail="Riwayat pencarian tidak ditemukan"
         )
 
-    print(f"[Sync] Re-scraping untuk: {existing.keyword}")
-    result = await asyncio.to_thread(scrape_shopee, existing.keyword, 20)
+    print(f"[Sync] Re-scraping: {existing.keyword}")
+    result = await asyncio.to_thread(scrape_search, existing.keyword, 10)
 
+    db.query(Review).filter(
+        Review.product_id.in_(
+            db.query(Product.id).filter(Product.search_id == existing.id)
+        )
+    ).delete(synchronize_session=False)
     db.query(Product).filter(Product.search_id == existing.id).delete()
 
     search_record = db.query(SearchHistory).filter(SearchHistory.id == existing.id).first()
@@ -122,29 +166,11 @@ async def sync_search(
     search_record.top_velocity = result["metrics"]["top_velocity"]
     db.commit()
 
-    for p in result["products"]:
-        product = Product(
-            search_id=search_record.id,
-            name=p["name"],
-            price=p["price"],
-            sold_count=p["sold_count"],
-            rating=p["rating"],
-            review_count=p["review_count"],
-            shop_name=p["shop_name"],
-            image_url=p["image_url"],
-            shopee_url=p["shopee_url"],
-            velocity=p["velocity"],
-            description=p.get("description", ""),
-        )
-        db.add(product)
-    db.commit()
+    _save_products(db, search_record, result["products"])
 
-    products = (
-        db.query(Product)
-        .filter(Product.search_id == search_record.id)
-        .all()
-    )
+    await asyncio.to_thread(_update_ratings_from_reviews, db, search_record.id)
 
+    products = db.query(Product).filter(Product.search_id == search_record.id).all()
     chart_data_raw = generate_chart_data(existing.keyword, result["products"])
     chart_data = [ChartDataPoint(**d) for d in chart_data_raw]
 
@@ -158,7 +184,7 @@ async def sync_search(
         metrics=MetricsResponse(**result["metrics"]),
         chart_data=chart_data,
         synced_at=synced_at,
-        message=f"Berhasil sync {len(products)} produk",
+        message=f"Berhasil sync {len(products)} produk + rating",
     )
 
 

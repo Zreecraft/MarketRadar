@@ -1,91 +1,85 @@
 ﻿"""
-Scraper Adapter - Apify Real-Time + Dynamic Mock Fallback
-1. Coba scraping real Tokopedia via Apify Actor
-2. Jika gagal, fallback ke Dynamic Mock Engine
+Scraper Adapter - 2 Actor Apify untuk MarketRadar
+1. Search Scraper (shahidirfan/Tokopedia-Search-Scraper) - search results
+2. Review Scraper (shahidirfan/Tokopedia-Reviews-Scraper) - on-demand reviews
+
+product_url digunakan sebagai Primary Key untuk menghubungkan data antar scraper.
 """
 import os
 import re
-import random
+from dotenv import load_dotenv
 from services.mock_scraper import dynamic_scrape, _calc_velocity
 
-APIFY_TOKEN = os.getenv("APIFY_API_TOKEN", "apify_api_SIU9jAco3u3jgnuhJOZeomzKWOzNhq10cRx3")
-APIFY_ACTOR_ID = "qQffz2jfaf98kLf6k"
+load_dotenv(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env"))
+
+APIFY_TOKEN = os.getenv("APIFY_API_TOKEN", "")
+
+SEARCH_ACTOR = "qQffz2jfaf98kLf6k"
+REVIEW_ACTOR = "xEjq9meAezEptW9Ox"
 
 
-def scrape_products(keyword: str, max_products: int = 20) -> dict:
+def _clean_product_url(url: str) -> str:
+    """Hapus query parameters dari product URL."""
+    return url.split("?")[0] if url else url
+
+
+def scrape_search(keyword: str, max_products: int = 10) -> dict:
     """
-    Interface utama scraping.
-    1. Coba Apify real-time scraping Tokopedia
-    2. Jika gagal, fallback ke dynamic mock generator
+    Search Scraper - ambil hasil pencarian dari Tokopedia.
+    Return: {products: [...], metrics: {...}, error: str|None, keyword: str}
     """
-    # Step 1: Coba Apify real-time
     try:
         from apify_client import ApifyClient
 
-        print(f"[Apify] Scraping Tokopedia untuk: '{keyword}'")
+        print(f"[SearchScraper] Searching: '{keyword}'")
         client = ApifyClient(APIFY_TOKEN)
 
-        start_url = f"https://www.tokopedia.com/search?st=&q={keyword.replace(' ', '+')}&srp_component_id=02.01.00.00&srp_page_id=&srp_page_title=&navsource="
+        search_url = f"https://www.tokopedia.com/search?st=&q={keyword.replace(' ', '+')}&srp_component_id=02.01.00.00&srp_page_id=&srp_page_title=&navsource="
 
         run_input = {
-            "startUrl": start_url,
+            "startUrl": search_url,
             "keyword": keyword,
             "results_wanted": min(max_products, 10),
             "max_pages": 1,
             "proxyConfiguration": {"useApifyProxy": False},
         }
 
-        run = client.actor(APIFY_ACTOR_ID).call(run_input=run_input)
+        run = client.actor(SEARCH_ACTOR).call(run_input=run_input)
 
         products = []
         for item in client.dataset(run.default_dataset_id).iterate_items():
-            # 1. Title
-            raw_title = item.get("title")
+            raw_title = item.get("title") or item.get("name")
             if not raw_title:
                 continue
 
-            # 2. Price - clean "Rp199.900" -> 199900
             raw_price = str(item.get("price", "0"))
             clean_price = int(re.sub(r"[^\d]", "", raw_price) or 0)
 
-            # 3. Sold - clean "1,2rb terjual" -> 1200
-            raw_sold = str(item.get("sold_count", "0"))
+            raw_sold = str(item.get("sold_count") or item.get("sold") or "0")
             clean_sold = _parse_sold(raw_sold)
 
-            # 4. Rating
             raw_rating = item.get("rating")
             try:
-                rating = float(raw_rating) if raw_rating else round(random.uniform(4.0, 5.0), 1)
+                rating = float(raw_rating) if raw_rating else 0.0
             except (ValueError, TypeError):
-                rating = round(random.uniform(4.0, 5.0), 1)
+                rating = 0.0
 
-            # 4b. Review count
-            raw_review = item.get("review_count") or item.get("review") or item.get("countReview") or 0
+            raw_review = item.get("review_count") or item.get("review") or 0
             try:
                 review_count = int(raw_review) if raw_review else 0
             except (ValueError, TypeError):
                 review_count = 0
 
-            # 4c. Description
-            description = item.get("description") or item.get("short_description") or item.get("product_description") or ""
-
-            # 5. Image
-            img = item.get("image_url") or ""
+            img = item.get("image_url") or item.get("image") or ""
             if not img and item.get("image_urls"):
                 imgs = item["image_urls"]
                 if isinstance(imgs, list) and len(imgs) > 0:
                     img = imgs[0]
 
-            # 6. URLs
-            product_url = item.get("product_url") or ""
+            product_url = item.get("product_url") or item.get("url") or ""
+            clean_url = _clean_product_url(product_url)
             shop_name = item.get("shop_name") or "Tokopedia Store"
             shop_url = item.get("shop_url") or f"https://www.tokopedia.com/{shop_name.lower().replace(' ', '-')}"
-
-            # 6b. Generate description if empty
-            if not description:
-                description = f"{raw_title} dari {shop_name}. Harga Rp{clean_price:,}. Rating {rating:.1f} dari {review_count} ulasan."
-
-            # 6c. Generate specs from product name
 
             products.append({
                 "name": str(raw_title)[:500],
@@ -97,12 +91,11 @@ def scrape_products(keyword: str, max_products: int = 20) -> dict:
                 "review_count": review_count,
                 "shop_name": str(shop_name)[:255],
                 "image_url": str(img),
-                "shopee_url": str(product_url),
+                "shopee_url": clean_url,
+                "product_url": clean_url,
                 "shop_url": str(shop_url),
-                "product_url": str(product_url),
-                "original_url": str(product_url),
                 "velocity": _calc_velocity(clean_sold),
-                "description": str(description)[:2000] if description else "",
+                "description": "",
             })
 
             if len(products) >= max_products:
@@ -121,17 +114,74 @@ def scrape_products(keyword: str, max_products: int = 20) -> dict:
                 "top_velocity": f"+{top_vel:.1f}%",
             }
 
-            print(f"[Apify] Berhasil: {len(products)} produk real Tokopedia!")
+            print(f"[SearchScraper] OK: {len(products)} produk")
             return {"products": products, "metrics": metrics, "error": None, "keyword": keyword}
 
-        print(f"[Apify] Tidak ada produk ditemukan, fallback ke mock")
+        print(f"[SearchScraper] No products found")
+        return {"products": [], "metrics": {"total_products": 0, "avg_price": 0, "market_volume": "0", "top_velocity": "+0%"}, "error": "Tidak ada produk ditemukan", "keyword": keyword}
 
     except Exception as e:
-        print(f"[Apify Error] {e}")
+        error_msg = f"Apify Error: {str(e)}"
+        print(f"[SearchScraper] {error_msg}")
+        return {"products": [], "metrics": {"total_products": 0, "avg_price": 0, "market_volume": "0", "top_velocity": "+0%"}, "error": error_msg, "keyword": keyword}
 
-    # Step 2: Fallback ke Dynamic Mock
-    print(f"[Fallback] Dynamic mock untuk: {keyword}")
-    return dynamic_scrape(keyword, max_products)
+
+def scrape_reviews(product_url: str, max_reviews: int = 10) -> list:
+    """
+    Review Scraper - ambil ulasan produk dari Tokopedia (on-demand).
+    Return: [{username, rating, comment}, ...]
+    """
+    if not product_url or "tokopedia.com" not in product_url:
+        return []
+
+    try:
+        from apify_client import ApifyClient
+
+        clean_url = _clean_product_url(product_url)
+        print(f"[ReviewScraper] Fetching: {clean_url[:80]}...")
+        client = ApifyClient(APIFY_TOKEN)
+
+        run_input = {
+            "product_url": clean_url,
+            "product_id": "",
+            "results_wanted": 10,
+            "max_pages": 2,
+            "sort_by": "create_time desc",
+        }
+
+        run = client.actor(REVIEW_ACTOR).call(run_input=run_input)
+
+        reviews = []
+        items = list(client.dataset(run.default_dataset_id).iterate_items())[:10]
+        for item in items:
+            username = item.get("buyer_name") or item.get("username") or "Anonymous"
+            raw_rating = item.get("rating") or item.get("score") or 0
+            try:
+                review_rating = float(raw_rating)
+            except (ValueError, TypeError):
+                review_rating = 0
+            comment = item.get("review_text") or item.get("comment") or ""
+
+            reviews.append({
+                "username": str(username)[:255],
+                "rating": review_rating,
+                "comment": str(comment)[:2000],
+            })
+
+            if len(reviews) >= max_reviews:
+                break
+
+        print(f"[ReviewScraper] OK: {len(reviews)} reviews")
+        return reviews
+
+    except Exception as e:
+        print(f"[ReviewScraper] Error: {e}")
+        return []
+
+
+def scrape_products(keyword: str, max_products: int = 10) -> dict:
+    """Interface utama - scrape search results."""
+    return scrape_search(keyword, max_products)
 
 
 def _parse_sold(raw: str) -> int:
