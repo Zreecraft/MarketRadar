@@ -79,32 +79,53 @@
         <div v-if="filteredHistory.length > 0" class="bg-bg-card rounded-xl border border-border-light p-6 mb-6">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-3">
             <div class="flex items-center gap-3">
-              <span class="text-sm font-bold text-primary">Auto Sync:</span>
-              <span class="text-xs text-text-muted">Centang keyword → pilih jam → Simpan</span>
+              <label class="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  :checked="allSelected"
+                  @change="toggleSelectAll"
+                  class="w-4 h-4 accent-accent rounded"
+                />
+                <span class="text-sm font-bold text-primary">Centang Semua</span>
+              </label>
+              <span class="text-xs text-text-muted">· {{ selectedIds.length }} dipilih</span>
             </div>
             <div class="flex items-center gap-2">
-              <span class="text-sm text-text-secondary">Jam:</span>
-              <select
-                v-model.number="crawlHour"
-                class="border border-border-color rounded-lg px-3 py-1.5 text-sm text-primary bg-[#F8F9FA] focus:ring-2 focus:ring-accent outline-none cursor-pointer"
-              >
-                <option v-for="h in 24" :key="h-1" :value="h-1">
-                  {{ String(h-1).padStart(2, '0') }}:00
-                </option>
-              </select>
               <button
-                @click="handleSaveAutoCrawl"
-                :disabled="isSavingAutoCrawl"
-                class="bg-accent hover:bg-accent-hover text-white px-4 py-1.5 rounded-lg text-sm font-semibold transition-all disabled:opacity-50"
+                @click="syncSelected"
+                :disabled="syncingAll || selectedIds.length === 0"
+                class="inline-flex items-center gap-2 px-4 py-1.5 bg-accent hover:bg-accent-hover text-white text-sm font-semibold rounded-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                {{ isSavingAutoCrawl ? 'Menyimpan...' : 'Simpan' }}
+                <svg v-if="!syncingAll" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+                <svg v-else class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path></svg>
+                {{ syncingAll ? `Syncing... (${syncProgress})` : 'Sync Dipilih' }}
               </button>
             </div>
           </div>
-          <div v-if="isAutoSyncEnabled" class="flex items-center gap-2 text-xs text-text-secondary mt-1">
+          <div v-if="syncResult" class="p-3 rounded-lg text-sm mt-2" :class="syncResult.success ? 'bg-accent-lighter text-accent' : 'bg-red-50 text-red-600'">
+            {{ syncResult.message }}
+          </div>
+          <div class="flex items-center gap-2 mt-3">
+            <span class="text-sm text-text-secondary">Jam:</span>
+            <select
+              v-model.number="crawlHour"
+              class="border border-border-color rounded-lg px-3 py-1.5 text-sm text-primary bg-[#F8F9FA] focus:ring-2 focus:ring-accent outline-none cursor-pointer"
+            >
+              <option v-for="h in 24" :key="h-1" :value="h-1">
+                {{ String(h-1).padStart(2, '0') }}:00
+              </option>
+            </select>
+            <button
+              @click="handleSaveAutoCrawl"
+              :disabled="isSavingAutoCrawl"
+              class="bg-white border border-border-color hover:bg-gray-50 text-text-secondary px-4 py-1.5 rounded-lg text-sm font-semibold transition-all disabled:opacity-50"
+            >
+              {{ isSavingAutoCrawl ? 'Menyimpan...' : 'Simpan Jam' }}
+            </button>
+          </div>
+          <div v-if="isAutoSyncEnabled" class="flex items-center gap-2 text-xs text-text-secondary mt-2">
             <span class="w-2 h-2 bg-green-400 rounded-full animate-pulse"></span>
             Auto-sync aktif · Tiap jam {{ String(crawlHour).padStart(2, '0') }}:00
-            <span class="text-text-muted ml-2">· Tidur otomatis jika web tidak dibuka &gt;14 hari</span>
           </div>
           <p v-if="autoSyncSaved" class="text-xs text-green-600 mt-2">Pengaturan tersimpan!</p>
         </div>
@@ -214,6 +235,10 @@ const searchQuery = ref('')
 const filterCategory = ref('')
 const isSavingAutoCrawl = ref(false)
 const autoSyncSaved = ref(false)
+const syncingAll = ref(false)
+const syncProgress = ref('')
+const syncResult = ref(null)
+const selectedIds = ref([])
 
 const isAutoSyncEnabled = computed(() => {
   return searchStore.autoCrawlKeywords.some(kw => kw.auto_crawl)
@@ -246,6 +271,45 @@ const totalProducts = computed(() => {
 const estimatedTimeSaved = computed(() => {
   return searchStore.searchHistory.length * 15
 })
+
+const allSelected = computed(() => {
+  if (filteredHistory.value.length === 0) return false
+  return filteredHistory.value.every(item => selectedIds.value.includes(item.id))
+})
+
+const toggleSelectAll = () => {
+  if (allSelected.value) {
+    selectedIds.value = []
+  } else {
+    selectedIds.value = filteredHistory.value.map(item => item.id)
+  }
+}
+
+const syncSelected = async () => {
+  if (selectedIds.value.length === 0) return
+  syncingAll.value = true
+  syncResult.value = null
+  syncProgress.value = `0/${selectedIds.value.length}`
+  let synced = 0
+  let failed = 0
+  const total = selectedIds.value.length
+  for (const id of selectedIds.value) {
+    syncProgress.value = `${synced + failed + 1}/${total}`
+    try {
+      await searchStore.syncSearch(id)
+      synced++
+    } catch (e) {
+      failed++
+    }
+  }
+  syncResult.value = {
+    success: failed === 0,
+    message: `Sync selesai: ${synced} berhasil, ${failed} gagal dari ${total} keyword.`
+  }
+  selectedIds.value = []
+  syncingAll.value = false
+  setTimeout(() => { syncResult.value = null }, 5000)
+}
 
 const formatDate = (dateString) => {
   const date = new Date(dateString)

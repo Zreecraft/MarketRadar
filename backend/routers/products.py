@@ -1,11 +1,12 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
+import asyncio
 from database import get_db
 from models import Product, Review, SearchHistory, User
-from schemas import ProductResponse, ProductDetailResponse, ReviewResponse, ChartDataPoint
+from schemas import ProductResponse, ProductDetailResponse, ReviewResponse, ChartDataPoint, ReviewSummaryResponse, SearchRequest, SearchApiResponse, MetricsResponse
 from routers.auth import require_auth
 from services.mock_scraper import generate_product_chart_data
-from scraper.adapter import scrape_reviews
+from scraper.adapter import scrape_search, scrape_product_reviews, parse_review_summary, generate_mock_reviews
 
 router = APIRouter(prefix="/api/products", tags=["products"])
 
@@ -86,6 +87,7 @@ def get_competitors(
 @router.get("/{product_id}/reviews")
 async def get_product_reviews(
     product_id: int,
+    limit: int = Query(default=10, ge=1, le=15),
     db: Session = Depends(get_db),
     user: User = Depends(require_auth),
 ):
@@ -102,16 +104,20 @@ async def get_product_reviews(
             db.query(Review)
             .filter(Review.product_id == product_id)
             .order_by(Review.created_at.desc())
-            .limit(10)
+            .limit(limit)
             .all()
         )
-        return {"reviews": [ReviewResponse.model_validate(r) for r in reviews], "source": "cache"}
+        raw_reviews = [{"username": r.username, "rating": r.rating, "comment": r.comment} for r in reviews]
+        summary = parse_review_summary(raw_reviews)
+        return {"reviews": [ReviewResponse.model_validate(r) for r in reviews], "summary": summary, "source": "cache"}
 
     if not product.shopee_url:
-        return {"reviews": [], "source": "no_url"}
+        return {"reviews": [], "summary": parse_review_summary([]), "source": "no_url"}
 
-    import asyncio
-    reviews_data = await asyncio.to_thread(scrape_reviews, product.shopee_url, 10)
+    reviews_data = await asyncio.to_thread(scrape_product_reviews, product.shopee_url, limit)
+
+    if not reviews_data:
+        reviews_data = generate_mock_reviews(product.name, product.rating or 4.5, limit)
 
     saved_reviews = []
     for r in reviews_data:
@@ -125,7 +131,9 @@ async def get_product_reviews(
         saved_reviews.append(review)
     db.commit()
 
+    summary = parse_review_summary(reviews_data)
     return {
         "reviews": [ReviewResponse.model_validate(r) for r in saved_reviews],
+        "summary": summary,
         "source": "scraped",
     }

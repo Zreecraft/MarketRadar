@@ -62,12 +62,13 @@ def register(data: UserRegister, db: Session = Depends(get_db)):
         email=data.email,
         name=data.name,
         hashed_password=hash_password(data.password),
+        role="user",
     )
     db.add(user)
     db.commit()
     db.refresh(user)
 
-    token = create_access_token({"sub": str(user.id)})
+    token = create_access_token({"sub": str(user.id), "role": user.role})
     return TokenResponse(
         access_token=token,
         token_type="bearer",
@@ -84,7 +85,7 @@ def login(data: UserLogin, db: Session = Depends(get_db)):
             detail="Email atau kata sandi salah",
         )
 
-    token = create_access_token({"sub": str(user.id)})
+    token = create_access_token({"sub": str(user.id), "role": user.role})
     user.last_active_at = datetime.now(timezone.utc)
     db.commit()
     return TokenResponse(

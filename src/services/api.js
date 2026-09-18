@@ -25,6 +25,8 @@ api.interceptors.response.use(
     if ((status === 401 || status === 403) && !isAuthRoute) {
       localStorage.removeItem('token')
       localStorage.removeItem('isLoggedIn')
+      localStorage.removeItem('user')
+      localStorage.removeItem('userRole')
       window.location.href = '/login'
     }
     return Promise.reject(error)

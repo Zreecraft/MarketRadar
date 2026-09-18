@@ -21,7 +21,17 @@ def get_history(
         .order_by(SearchHistory.created_at.desc())
         .all()
     )
-    return [SearchHistoryResponse.model_validate(s) for s in searches]
+    result = []
+    for s in searches:
+        products = db.query(Product).filter(Product.search_id == s.id).all()
+        avg_rating = 0.0
+        if products:
+            valid = [p.rating for p in products if p.rating > 0]
+            avg_rating = round(sum(valid) / len(valid), 1) if valid else 0.0
+        data = SearchHistoryResponse.model_validate(s)
+        data.avg_rating = avg_rating
+        result.append(data)
+    return result
 
 
 @router.get("/{search_id}", response_model=SearchDetailResponse)

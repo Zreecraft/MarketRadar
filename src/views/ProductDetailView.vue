@@ -153,7 +153,7 @@
                 <td class="px-6 py-4">
                   <div class="flex items-center gap-3">
                     <div class="w-10 h-10 bg-gray-100 rounded-lg flex items-center justify-center overflow-hidden flex-shrink-0">
-                      <img v-if="c.image_url" :src="c.image_url" :alt="c.name" class="w-full h-full object-cover" @error="(e) => e.target.style.display='none'" />
+                      <img v-if="c.image_url" :src="c.image_url" :alt="c.name" referrerpolicy="no-referrer" class="w-full h-full object-cover" @error="(e) => e.target.style.display='none'" />
                     </div>
                     <p class="text-sm font-medium text-primary max-w-[200px] truncate" :title="c.name">{{ c.name }}</p>
                   </div>

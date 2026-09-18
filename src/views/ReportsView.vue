@@ -104,7 +104,7 @@
                   </div>
                   <div class="text-center">
                     <p class="text-xs text-text-muted">Rating</p>
-                    <p class="font-bold text-amber-500">⭐ {{ report.top_velocity || 'N/A' }}</p>
+                    <p class="font-bold text-amber-500">{{ report.avg_rating || 'N/A' }} ★</p>
                   </div>
                 </div>
                 <button
@@ -143,8 +143,8 @@
                   <p class="text-xl font-bold text-primary">{{ report.market_volume || 0 }} unit</p>
                 </div>
                 <div class="bg-white rounded-lg border border-border-light p-4">
-                  <p class="text-xs text-text-muted uppercase tracking-wider mb-1">Top Velocity</p>
-                  <p class="text-xl font-bold text-accent">{{ report.top_velocity || 'N/A' }}</p>
+                  <p class="text-xs text-text-muted uppercase tracking-wider mb-1">Rating Rata-rata</p>
+                  <p class="text-xl font-bold text-amber-500">{{ report.avg_rating || '0.0' }} ★</p>
                 </div>
               </div>
               <div class="bg-white rounded-lg border border-border-light p-4">
@@ -210,7 +210,10 @@ const totalProducts = computed(() => {
 })
 
 const avgRating = computed(() => {
-  return '4.5'
+  const items = reports.value.filter(r => r.avg_rating > 0)
+  if (items.length === 0) return '0.0'
+  const sum = items.reduce((s, r) => s + (r.avg_rating || 0), 0)
+  return (sum / items.length).toFixed(1)
 })
 
 const toggleExpand = (id) => {

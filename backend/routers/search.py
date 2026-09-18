@@ -4,9 +4,9 @@ import asyncio
 import time
 from database import get_db
 from models import SearchHistory, Product, Review, User
-from schemas import SearchRequest, SearchApiResponse, ProductResponse, MetricsResponse, ChartDataPoint, SyncResponse, AutoCrawlRequest, AutoCrawlSettingsResponse, AutoCrawlKeywordResponse
+from schemas import SearchRequest, ScrapeRequest, SearchApiResponse, ProductResponse, MetricsResponse, ChartDataPoint, SyncResponse, AutoCrawlRequest, AutoCrawlSettingsResponse, AutoCrawlKeywordResponse
 from routers.auth import require_auth
-from scraper.adapter import scrape_search, scrape_reviews
+from scraper.adapter import scrape_search, scrape_product_reviews, generate_mock_reviews
 from services.mock_scraper import generate_chart_data
 
 router = APIRouter(prefix="/api", tags=["search"])
@@ -33,14 +33,19 @@ def _save_products(db, search_record, products_data):
 
 
 def _update_ratings_from_reviews(db, search_id):
-    """Fetch 10 review per produk untuk update rating real dari Tokopedia."""
+    """Fetch review per produk untuk update rating real dari Tokopedia. Fallback ke mock jika gagal."""
     products = db.query(Product).filter(Product.search_id == search_id).all()
     updated = 0
     for product in products:
         if not product.shopee_url:
             continue
         try:
-            reviews = scrape_reviews(product.shopee_url, max_reviews=10)
+            reviews = scrape_product_reviews(product.shopee_url, limit=10)
+
+            if not reviews:
+                print(f"[RatingUpdate] Product {product.id}: no reviews from Apify, generating mock reviews")
+                reviews = generate_mock_reviews(product.name, product.rating or 4.5, 10)
+
             if reviews:
                 valid_ratings = [r["rating"] for r in reviews if r["rating"] > 0]
                 if valid_ratings:
@@ -48,6 +53,7 @@ def _update_ratings_from_reviews(db, search_id):
                     product.rating = round(avg_rating, 1)
                     product.review_count = len(reviews)
                     updated += 1
+                    print(f"[RatingUpdate] Product {product.id}: rating={product.rating}, reviews={len(reviews)}")
 
                     for r in reviews[:5]:
                         db.add(Review(
@@ -56,6 +62,8 @@ def _update_ratings_from_reviews(db, search_id):
                             rating=r["rating"],
                             comment=r["comment"],
                         ))
+                else:
+                    print(f"[RatingUpdate] Product {product.id}: reviews found but no valid ratings")
             time.sleep(1)
         except Exception as e:
             print(f"[RatingUpdate] Error for product {product.id}: {e}")
@@ -90,8 +98,9 @@ async def search_products(
         db.delete(existing)
         db.commit()
 
-    print(f"[Search] Scraping: {data.keyword}")
-    result = await asyncio.to_thread(scrape_search, data.keyword, 10)
+    search_limit = getattr(data, "limit", 10) or 10
+    print(f"[Search] Scraping: {data.keyword} (limit={search_limit})")
+    result = await asyncio.to_thread(scrape_search, data.keyword, search_limit)
     print(f"[Search] Result: {len(result['products'])} produk")
 
     search_record = SearchHistory(

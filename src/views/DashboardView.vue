@@ -179,7 +179,7 @@
                       :alt="product.name"
                       referrerpolicy="no-referrer"
                       class="w-full h-full object-cover"
-                      @error="(e) => { e.target.src = 'https://images.unsplash.com/photo-1609592807967-0af6d77e48b1?w=200&q=80'; }"
+                      @error="(e) => { e.target.onerror = null; e.target.src = 'https://images.unsplash.com/photo-1609592807967-0af6d77e48b1?w=200&q=80'; }"
                     />
                   </div>
                 </td>

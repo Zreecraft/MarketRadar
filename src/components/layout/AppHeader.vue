@@ -54,9 +54,16 @@
                 class="absolute right-0 mt-2 w-48 bg-bg-card rounded-xl shadow-elevated border border-border-color py-1 z-50"
               >
                 <div class="px-4 py-2 border-b border-border-light">
-                  <p class="text-sm font-medium text-primary">MarketRadar User</p>
-                  <p class="text-xs text-text-secondary">user@marketradar.com</p>
+                  <div class="flex items-center gap-2">
+                    <p class="text-sm font-medium text-primary">{{ displayName }}</p>
+                    <span v-if="authStore.isAdmin" class="px-1.5 py-0.5 bg-amber-100 text-amber-700 text-[10px] font-bold rounded uppercase">Admin</span>
+                  </div>
+                  <p class="text-xs text-text-secondary">{{ displayEmail }}</p>
                 </div>
+                <router-link v-if="authStore.isAdmin" to="/admin-dashboard" @click="showUserMenu = false" class="w-full text-left px-4 py-2 text-sm text-amber-600 hover:bg-amber-50 flex items-center gap-2">
+                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" /></svg>
+                  Admin Panel
+                </router-link>
                 <button
                   @click="handleLogout"
                   class="w-full text-left px-4 py-2 text-sm text-danger hover:bg-red-50 flex items-center gap-2"
@@ -113,11 +120,17 @@ const authStore = useAuthStore()
 const showUserMenu = ref(false)
 const showMobileMenu = ref(false)
 
-const navItems = [
-  { path: '/', label: 'Beranda' },
-  { path: '/history', label: 'Arsip & Pusat Data' },
-  { path: '/reports', label: 'Laporan Excel' },
-]
+const displayName = computed(() => authStore.user?.name || 'MarketRadar User')
+const displayEmail = computed(() => authStore.user?.email || '')
+
+const navItems = computed(() => {
+  const items = [
+    { path: '/', label: 'Beranda' },
+    { path: '/history', label: 'Arsip & Pusat Data' },
+    { path: '/reports', label: 'Laporan Excel' },
+  ]
+  return items
+})
 
 const isActive = (path) => {
   if (path === '/') return route.path === '/'

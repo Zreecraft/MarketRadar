@@ -54,6 +54,12 @@ const routes = [
     name: 'Reports',
     component: () => import('../views/ReportsView.vue'),
     meta: { requiresAuth: true }
+  },
+  {
+    path: '/admin-dashboard',
+    name: 'AdminDashboard',
+    component: () => import('../views/AdminDashboardView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true }
   }
 ]
 
@@ -68,9 +74,12 @@ const router = createRouter({
 
 router.beforeEach((to, from, next) => {
   const isLoggedIn = localStorage.getItem('isLoggedIn') === 'true'
-  
+  const userRole = localStorage.getItem('userRole') || 'user'
+
   if (to.meta.requiresAuth && !isLoggedIn) {
     next('/login')
+  } else if (to.meta.requiresAdmin && userRole !== 'admin') {
+    next('/')
   } else if ((to.path === '/login' || to.path === '/register') && isLoggedIn) {
     next('/')
   } else {

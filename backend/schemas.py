@@ -18,6 +18,7 @@ class UserResponse(BaseModel):
     id: int
     email: str
     name: str
+    role: str = "user"
     created_at: datetime
 
     class Config:
@@ -34,6 +35,7 @@ class SearchRequest(BaseModel):
     keyword: str
     category: str = ""
     segment: str = ""
+    limit: int = 10
 
 
 class MetricsResponse(BaseModel):
@@ -124,6 +126,7 @@ class SearchHistoryResponse(BaseModel):
     product_count: int
     total_products: int
     avg_price: float
+    avg_rating: float = 0.0
     market_volume: str
     top_velocity: str
     created_at: datetime
@@ -177,3 +180,40 @@ class AutoCrawlKeywordResponse(BaseModel):
 class AutoCrawlSettingsResponse(BaseModel):
     crawl_hour: int
     keywords: list[AutoCrawlKeywordResponse]
+
+
+class ScrapeRequest(BaseModel):
+    keyword: str
+    limit: int = 10
+
+
+class ReportRequest(BaseModel):
+    error_type: str
+    details: str
+
+
+class ReviewSummaryResponse(BaseModel):
+    total_reviews: int
+    average_rating: float
+    rating_breakdown: dict
+    top_variants: list[str]
+    recent_snippets: list[str]
+
+
+class AdminStatsResponse(BaseModel):
+    total_users: int
+    total_keywords: int
+    total_products: int
+    total_reviews: int
+    db_size_mb: float
+    api_status: str
+
+
+class AdminUserResponse(BaseModel):
+    id: int
+    email: str
+    name: str
+    role: str
+    last_active_at: Optional[datetime] = None
+    search_count: int
+    created_at: Optional[datetime] = None

@@ -16,6 +16,10 @@ export const useSearchStore = defineStore('search', () => {
   const autoCrawlHour = ref(9)
   const autoCrawlKeywords = ref([])
 
+  const reviewSummary = ref(null)
+  const lastSyncTime = ref(null)
+  const isFallback = ref(false)
+
   async function fetchHistory() {
     try {
       console.log('[History] Fetching history...')
@@ -27,12 +31,12 @@ export const useSearchStore = defineStore('search', () => {
     }
   }
 
-  async function search(keyword, category = '', segment = '') {
+  async function search(keyword, category = '', segment = '', limit = 10) {
     isLoading.value = true
     error.value = null
     try {
-      console.log('[Search] Searching:', keyword)
-      const res = await api.post('/search', { keyword, category, segment })
+      console.log('[Search] Searching:', keyword, 'limit:', limit)
+      const res = await api.post('/search', { keyword, category, segment, limit })
       console.log('[Search] Response:', res.data)
       currentSearch.value = {
         id: res.data.search_id,
@@ -44,8 +48,11 @@ export const useSearchStore = defineStore('search', () => {
       currentMetrics.value = res.data.metrics
       currentChartData.value = res.data.chart_data
       scraperError.value = res.data.scraper_error || null
+      isFallback.value = !!(res.data.scraper_error && res.data.scraper_error.includes('Fallback'))
+      lastSyncTime.value = new Date().toISOString()
       console.log('[Search] Products:', currentProducts.value.length, 'Metrics:', currentMetrics.value)
       console.log('[Search] Scraper error:', scraperError.value)
+      console.log('[Search] Fallback mode:', isFallback.value)
       await fetchHistory()
       return res.data
     } catch (e) {
@@ -77,6 +84,7 @@ export const useSearchStore = defineStore('search', () => {
         top_velocity: res.data.search.top_velocity,
       }
       currentChartData.value = res.data.chart_data || []
+      lastSyncTime.value = res.data.search.last_crawled_at || null
     } catch (e) {
       error.value = e.response?.data?.detail || 'Gagal membuka riwayat'
       console.error('Open search error:', e)
@@ -120,6 +128,7 @@ export const useSearchStore = defineStore('search', () => {
       currentProducts.value = res.data.products
       currentMetrics.value = res.data.metrics
       currentChartData.value = res.data.chart_data
+      lastSyncTime.value = new Date().toISOString()
       await fetchHistory()
       return res.data
     } catch (e) {
@@ -128,6 +137,64 @@ export const useSearchStore = defineStore('search', () => {
       throw e
     } finally {
       isSyncing.value = false
+    }
+  }
+
+  async function fetchReviewSummary(productId, limit = 10) {
+    try {
+      console.log('[Reviews] Fetching summary for product:', productId, 'limit:', limit)
+      const res = await api.get(`/products/${productId}/reviews?limit=${limit}`)
+      console.log('[Reviews] Response:', res.data)
+      reviewSummary.value = res.data.summary || null
+      return res.data
+    } catch (e) {
+      console.error('[Reviews] Error:', e.response?.data?.detail || e.message)
+      reviewSummary.value = null
+      return null
+    }
+  }
+
+  async function submitReport(errorType, details) {
+    try {
+      console.log('[Reports] Submitting:', errorType)
+      const res = await api.post('/reports', { error_type: errorType, details })
+      console.log('[Reports] Response:', res.data)
+      return res.data
+    } catch (e) {
+      const msg = e.response?.data?.detail || 'Gagal mengirim laporan.'
+      console.error('[Reports] Error:', msg)
+      throw e
+    }
+  }
+
+  async function scrapeKeyword(keyword, limit = 10) {
+    isLoading.value = true
+    error.value = null
+    try {
+      console.log('[Scrape] Crawling:', keyword, 'limit:', limit)
+      const res = await api.post('/search', { keyword, limit })
+      console.log('[Scrape] Response:', res.data)
+      currentSearch.value = {
+        id: res.data.search_id,
+        keyword: res.data.keyword,
+        category: 'Semua Kategori',
+        segment: 'Semua Segmen',
+      }
+      currentProducts.value = res.data.products
+      currentMetrics.value = res.data.metrics
+      currentChartData.value = res.data.chart_data
+      scraperError.value = res.data.scraper_error || null
+      isFallback.value = !!(res.data.scraper_error && res.data.scraper_error.includes('Fallback'))
+      lastSyncTime.value = new Date().toISOString()
+      await fetchHistory()
+      return res.data
+    } catch (e) {
+      const msg = e.response?.data?.detail || 'Gagal melakukan crawl.'
+      error.value = msg
+      console.error('[Scrape] Error:', msg)
+      throw e
+    } finally {
+      isLoading.value = false
     }
   }
 
@@ -177,6 +244,9 @@ export const useSearchStore = defineStore('search', () => {
     scraperError,
     autoCrawlHour,
     autoCrawlKeywords,
+    reviewSummary,
+    lastSyncTime,
+    isFallback,
     fetchHistory,
     search,
     openSearch,
@@ -185,6 +255,9 @@ export const useSearchStore = defineStore('search', () => {
     clearError,
     setCurrentSearch,
     syncSearch,
+    fetchReviewSummary,
+    submitReport,
+    scrapeKeyword,
     fetchAutoCrawlSettings,
     saveAutoCrawlSettings,
     toggleAutoCrawlKeyword,

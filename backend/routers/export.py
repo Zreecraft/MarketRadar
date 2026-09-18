@@ -140,7 +140,7 @@ def export_excel(
             ws1.cell(row=row, column=2, value=p.name[:60]).font = VALUE_FONT
             ws1.cell(row=row, column=3, value=f"{p.sold_count} terjual").font = VALUE_FONT
             ws1.cell(row=row, column=4, value=f"Rp {p.price:,}").font = VALUE_FONT
-            ws1.cell(row=row, column=5, value=f"⭐ {p.rating}").font = VALUE_FONT
+            ws1.cell(row=row, column=5, value=f"{p.rating} ★").font = Font(name="Calibri", size=11, bold=True, color="D97706")
             ws1.cell(row=row, column=6, value=p.shop_name).font = VALUE_FONT
             row += 1
 
@@ -290,7 +290,7 @@ def export_excel(
             price_c = ws3.cell(row=row, column=3, value=f"Rp {p.price:,}")
             price_c.font = Font(name="Calibri", size=11, bold=True, color="0D9488")
             ws3.cell(row=row, column=4, value=f"{p.sold_count} terjual").font = VALUE_FONT
-            ws3.cell(row=row, column=5, value=f"⭐ {p.rating}").font = VALUE_FONT
+            ws3.cell(row=row, column=5, value=f"{p.rating} ★").font = Font(name="Calibri", size=11, bold=True, color="D97706")
             if label:
                 ws3.cell(row=row, column=6, value=label).font = Font(name="Calibri", size=10, bold=True, color="0D9488")
             row += 1
@@ -311,7 +311,7 @@ def export_excel(
             ws3.cell(row=row, column=2, value=p.name[:55]).font = VALUE_FONT
             ws3.cell(row=row, column=3, value=f"{p.sold_count} unit").font = Font(name="Calibri", size=11, bold=True, color="059669")
             ws3.cell(row=row, column=4, value=f"Rp {p.price:,}").font = VALUE_FONT
-            ws3.cell(row=row, column=5, value=f"⭐ {p.rating}").font = VALUE_FONT
+            ws3.cell(row=row, column=5, value=f"{p.rating} ★").font = Font(name="Calibri", size=11, bold=True, color="D97706")
             if medal:
                 ws3.cell(row=row, column=6, value=medal).font = Font(size=12)
             row += 1
@@ -329,7 +329,7 @@ def export_excel(
         for i, p in enumerate(by_rating[:10], 1):
             ws3.cell(row=row, column=1, value=f"#{i}").font = INSIGHT_FONT
             ws3.cell(row=row, column=2, value=p.name[:55]).font = VALUE_FONT
-            ws3.cell(row=row, column=3, value=f"⭐ {p.rating}").font = Font(name="Calibri", size=11, bold=True, color="D97706")
+            ws3.cell(row=row, column=3, value=f"{p.rating} ★").font = Font(name="Calibri", size=11, bold=True, color="D97706")
             ws3.cell(row=row, column=4, value=f"{p.review_count} ulasan").font = VALUE_FONT
             ws3.cell(row=row, column=5, value=f"{p.sold_count} terjual").font = VALUE_FONT
             ws3.cell(row=row, column=6, value=f"Rp {p.price:,}").font = VALUE_FONT
