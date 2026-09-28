@@ -33,6 +33,11 @@ api.interceptors.response.use(
   }
 )
 
+export function proxyImageUrl(url) {
+  if (!url || url.startsWith('data:') || url.startsWith('blob:')) return url
+  return `http://localhost:8000/api/proxy-image?url=${encodeURIComponent(url)}`
+}
+
 export default api
 
 export async function downloadExcel(searchId, filename) {

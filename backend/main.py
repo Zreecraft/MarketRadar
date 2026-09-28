@@ -5,7 +5,8 @@ from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 import httpx
 from database import engine, Base
-from routers import auth, search, history, products, reports, export, admin
+from models import User, SearchHistory, Product, Review, ProductSnapshot
+from routers import auth, search, history, products, reports, export, admin, merge
 from services.scheduler import init_scheduler, shutdown_scheduler
 
 _image_cache = {}
@@ -42,6 +43,7 @@ app.include_router(products.router)
 app.include_router(reports.router)
 app.include_router(export.router)
 app.include_router(admin.router)
+app.include_router(merge.router)
 
 import os
 static_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
@@ -69,19 +71,28 @@ async def proxy_image(url: str = Query(...)):
         cached = _image_cache[url]
         return Response(content=cached["data"], media_type=cached["type"], headers={"Cache-Control": "public, max-age=86400"})
 
+    if "susercontent.com" in url:
+        referer = "https://shopee.co.id/"
+    elif "tokopedia" in url:
+        referer = ""
+    else:
+        referer = ""
+
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-        "Referer": "https://www.tokopedia.com/",
         "Accept": "image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
     }
+    if referer:
+        headers["Referer"] = referer
 
     try:
         async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
             resp = await client.get(url, headers=headers)
             if resp.status_code == 200:
                 content_type = resp.headers.get("content-type", "image/jpeg")
-                _image_cache[url] = {"data": resp.content, "type": content_type}
-                return Response(content=resp.content, media_type=content_type, headers={"Cache-Control": "public, max-age=86400"})
+                if "svg" not in content_type:
+                    _image_cache[url] = {"data": resp.content, "type": content_type}
+                    return Response(content=resp.content, media_type=content_type, headers={"Cache-Control": "public, max-age=86400"})
     except Exception:
         pass
 

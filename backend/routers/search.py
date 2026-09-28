@@ -1,75 +1,104 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
+from datetime import datetime, timezone
 import asyncio
 import time
 from database import get_db
-from models import SearchHistory, Product, Review, User
-from schemas import SearchRequest, ScrapeRequest, SearchApiResponse, ProductResponse, MetricsResponse, ChartDataPoint, SyncResponse, AutoCrawlRequest, AutoCrawlSettingsResponse, AutoCrawlKeywordResponse
+from models import SearchHistory, Product, Review, User, ProductSnapshot
+from schemas import SearchRequest, ScrapeRequest, SearchApiResponse, ProductResponse, MetricsResponse, ChartDataPoint, SyncResponse, SyncRequest, AutoCrawlRequest, AutoCrawlSettingsResponse, AutoCrawlKeywordResponse
 from routers.auth import require_auth
-from scraper.adapter import scrape_search, scrape_product_reviews, generate_mock_reviews
-from services.mock_scraper import generate_chart_data
+from scraper.adapter import scrape_search, scrape_product_reviews
+from services.mock_scraper import generate_chart_data, generate_chart_data_from_snapshots, generate_chart_data_from_reviews, combine_chart_data
 
 router = APIRouter(prefix="/api", tags=["search"])
 
 
 def _save_products(db, search_record, products_data):
-    """Simpan produk ke DB."""
+    """Simpan produk ke DB dengan null safety."""
     for p in products_data:
-        product = Product(
-            search_id=search_record.id,
-            name=p["name"],
-            price=p["price"],
-            sold_count=p["sold_count"],
-            rating=p["rating"],
-            review_count=p["review_count"],
-            shop_name=p["shop_name"],
-            image_url=p["image_url"],
-            shopee_url=p["shopee_url"],
-            velocity=p["velocity"],
-            description=p.get("description", ""),
-        )
-        db.add(product)
+        try:
+            product = Product(
+                search_id=search_record.id,
+                name=p.get("name", "") or "",
+                price=p.get("price", 0) or 0,
+                sold_count=p.get("sold_count", 0) or 0,
+                rating=p.get("rating", 0) or 0,
+                review_count=p.get("review_count", 0) or 0,
+                shop_name=p.get("shop_name", "") or "",
+                image_url=p.get("image_url", "") or "",
+                shopee_url=p.get("shopee_url", "") or "",
+                velocity=p.get("velocity", "0%/jam") or "0%/jam",
+                description=p.get("description", "") or "",
+                marketplace=p.get("marketplace", "tokopedia") or "tokopedia",
+            )
+            db.add(product)
+        except Exception as e:
+            print(f"[SaveProducts] Error saving product: {e}")
     db.commit()
 
 
-def _update_ratings_from_reviews(db, search_id):
-    """Fetch review per produk untuk update rating real dari Tokopedia. Fallback ke mock jika gagal."""
+def _update_ratings_from_reviews(db, search_id, review_limit=5):
+    """Fetch review PARALLEL dari Apify untuk update rating + simpan review real ke DB."""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
     products = db.query(Product).filter(Product.search_id == search_id).all()
-    updated = 0
-    for product in products:
-        if not product.shopee_url:
-            continue
+    eligible = [
+        p for p in products
+        if p.shopee_url and ((p.sold_count or 0) > 0 or (p.review_count or 0) > 0)
+    ]
+
+    if not eligible:
+        return 0
+
+    def fetch_reviews(product):
         try:
-            reviews = scrape_product_reviews(product.shopee_url, limit=10)
-
-            if not reviews:
-                print(f"[RatingUpdate] Product {product.id}: no reviews from Apify, generating mock reviews")
-                reviews = generate_mock_reviews(product.name, product.rating or 4.5, 10)
-
-            if reviews:
-                valid_ratings = [r["rating"] for r in reviews if r["rating"] > 0]
-                if valid_ratings:
-                    avg_rating = sum(valid_ratings) / len(valid_ratings)
-                    product.rating = round(avg_rating, 1)
-                    product.review_count = len(reviews)
-                    updated += 1
-                    print(f"[RatingUpdate] Product {product.id}: rating={product.rating}, reviews={len(reviews)}")
-
-                    for r in reviews[:5]:
-                        db.add(Review(
-                            product_id=product.id,
-                            username=r["username"],
-                            rating=r["rating"],
-                            comment=r["comment"],
-                        ))
-                else:
-                    print(f"[RatingUpdate] Product {product.id}: reviews found but no valid ratings")
-            time.sleep(1)
+            return product, scrape_product_reviews(product.shopee_url, limit=review_limit)
         except Exception as e:
             print(f"[RatingUpdate] Error for product {product.id}: {e}")
+            return product, []
+
+    results = []
+    max_workers = min(len(eligible), 5)
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        futures = {executor.submit(fetch_reviews, p): p for p in eligible}
+        for future in as_completed(futures):
+            results.append(future.result())
+
+    updated = 0
+    for product, reviews in results:
+        if not reviews:
+            continue
+
+        valid_ratings = [r.get("rating", 0) for r in reviews if r.get("rating", 0) > 0]
+        if valid_ratings:
+            avg_rating = sum(valid_ratings) / len(valid_ratings)
+            product.rating = round(avg_rating, 1)
+            updated += 1
+
+        for r in reviews[:review_limit]:
+            try:
+                created = datetime.fromisoformat(r["created_at"]) if r.get("created_at") else datetime.now(timezone.utc)
+            except Exception:
+                created = datetime.now(timezone.utc)
+            db.add(Review(
+                product_id=product.id,
+                username=r.get("username", "Anonymous"),
+                rating=r.get("rating", 0),
+                comment=r.get("comment", ""),
+                created_at=created,
+            ))
 
     db.commit()
-    print(f"[RatingUpdate] Updated {updated}/{len(products)} rating")
+
+    for product in eligible:
+        try:
+            count = db.query(Review).filter(Review.product_id == product.id).count()
+            product.review_count = count
+        except Exception:
+            pass
+    db.commit()
+
+    print(f"[RatingUpdate] Updated {updated}/{len(eligible)} rating (parallel)")
     return updated
 
 
@@ -89,6 +118,18 @@ async def search_products(
         .first()
     )
     if existing:
+        existing_products = db.query(Product).filter(Product.search_id == existing.id).all()
+        for p in existing_products:
+            db.add(ProductSnapshot(
+                product_id=p.id,
+                product_name=p.name,
+                review_count=p.review_count or 0,
+                sold_count=p.sold_count or 0,
+                price=p.price or 0,
+                rating=p.rating or 0,
+            ))
+        db.flush()
+
         db.query(Review).filter(
             Review.product_id.in_(
                 db.query(Product.id).filter(Product.search_id == existing.id)
@@ -98,21 +139,35 @@ async def search_products(
         db.delete(existing)
         db.commit()
 
-    search_limit = getattr(data, "limit", 10) or 10
-    print(f"[Search] Scraping: {data.keyword} (limit={search_limit})")
-    result = await asyncio.to_thread(scrape_search, data.keyword, search_limit)
+    safe_product_limit = min(data.product_limit, 20)
+    safe_review_limit = min(data.review_limit, 10) if marketplace == "all" else min(data.review_limit, 40)
+    marketplace = data.marketplace or "tokopedia"
+    print(f"[Search] Scraping: {data.keyword} (product_limit={safe_product_limit}, sort_by={data.sort_by}, marketplace={marketplace})")
+    try:
+        result = await asyncio.wait_for(
+            asyncio.to_thread(scrape_search, data.keyword, safe_product_limit, data.sort_by, marketplace),
+            timeout=180
+        )
+    except asyncio.TimeoutError:
+        print(f"[Search] Timeout 180s for '{data.keyword}'")
+        result = {
+            "products": [], "metrics": {"total_products": 0, "avg_price": 0, "market_volume": "0", "top_velocity": "+0%"},
+            "reviews": [], "error": "Scraping timeout setelah 3 menit", "keyword": data.keyword,
+        }
     print(f"[Search] Result: {len(result['products'])} produk")
 
     search_record = SearchHistory(
         user_id=user.id,
         keyword=data.keyword,
-        category=data.category or "Semua Kategori",
-        segment=data.segment or "Semua Segmen",
+        category="Semua Kategori",
+        segment="Semua Segmen",
         product_count=len(result["products"]),
         total_products=result["metrics"]["total_products"],
         avg_price=result["metrics"]["avg_price"],
         market_volume=result["metrics"]["market_volume"],
         top_velocity=result["metrics"]["top_velocity"],
+        sort_by=data.sort_by,
+        marketplace=marketplace,
     )
     db.add(search_record)
     db.commit()
@@ -121,11 +176,85 @@ async def search_products(
     _save_products(db, search_record, result["products"])
     print(f"[Search] Saved {len(result['products'])} produk, search_id={search_record.id}")
 
-    await asyncio.to_thread(_update_ratings_from_reviews, db, search_record.id)
+    # Save reviews from Shopee if available (match by shop_id)
+    shopee_reviews = result.get("reviews", [])
+    if shopee_reviews and marketplace != "tokopedia":
+        products_db = db.query(Product).filter(Product.search_id == search_record.id).all()
+        saved_reviews = 0
+        for rv in shopee_reviews:
+            if not rv.get("comment") and not rv.get("rating"):
+                continue
+            if products_db:
+                db.add(Review(
+                    product_id=products_db[0].id,
+                    username=rv.get("username", "Anonymous"),
+                    rating=rv.get("rating", 0),
+                    comment=rv.get("comment", ""),
+                    created_at=datetime.now(timezone.utc),
+                ))
+                saved_reviews += 1
+        db.commit()
+        if saved_reviews:
+            print(f"[Search] Saved {saved_reviews} Shopee reviews")
+
+    # Skip _update_ratings_from_reviews untuk Shopee
+    # Rating dari search actor sudah benar, jangan di-overwrite
+    if marketplace == "tokopedia" or marketplace == "all":
+        await asyncio.to_thread(_update_ratings_from_reviews, db, search_record.id, safe_review_limit)
 
     products = db.query(Product).filter(Product.search_id == search_record.id).all()
-    chart_data_raw = generate_chart_data(data.keyword, result["products"])
-    chart_data = [ChartDataPoint(**d) for d in chart_data_raw]
+
+    if data.sort_by == "8":
+        products = sorted(products, key=lambda p: (p.sold_count or 0), reverse=True)
+    elif data.sort_by == "5":
+        products = sorted(products, key=lambda p: (p.rating or 0, p.review_count or 0), reverse=True)
+    elif data.sort_by == "best":
+        def _calc_score(p):
+            sold = p.sold_count or 0
+            rating = p.rating or 0
+            reviews = p.review_count or 0
+            return (sold * 0.4) + (rating * 20 * 0.3) + (reviews * 0.3)
+        products = sorted(products, key=_calc_score, reverse=True)
+
+    snapshots = db.query(ProductSnapshot).filter(
+        ProductSnapshot.product_id.in_([p.id for p in products])
+    ).order_by(ProductSnapshot.scraped_at.asc()).all()
+    snapshot_data = [
+        {
+            "product_id": s.product_id,
+            "review_count": s.review_count or 0,
+            "sold_count": s.sold_count or 0,
+            "scraped_at": s.scraped_at.isoformat() if s.scraped_at else "",
+        }
+        for s in snapshots
+    ]
+    snapshot_chart = generate_chart_data_from_snapshots(snapshot_data)
+
+    all_reviews = []
+    for p in products:
+        try:
+            reviews = db.query(Review).filter(Review.product_id == p.id).all()
+            for r in reviews:
+                all_reviews.append({"created_at": r.created_at.isoformat() if r.created_at else ""})
+        except Exception:
+            pass
+    review_chart = generate_chart_data_from_reviews(all_reviews, data.keyword)
+
+    if snapshot_chart or review_chart:
+        combined = combine_chart_data(snapshot_chart, review_chart)
+        chart_data = [ChartDataPoint(**d) for d in combined]
+    else:
+        if marketplace == "all":
+            topo_products = [p for p in result["products"] if (p.get("marketplace") or "tokopedia") == "tokopedia"]
+            shopee_products = [p for p in result["products"] if p.get("marketplace") == "shopee"]
+            chart_data_raw = []
+            if topo_products:
+                chart_data_raw += generate_chart_data(data.keyword, topo_products, marketplace="tokopedia")
+            if shopee_products:
+                chart_data_raw += generate_chart_data(data.keyword, shopee_products, marketplace="shopee")
+        else:
+            chart_data_raw = generate_chart_data(data.keyword, result["products"], marketplace=marketplace)
+        chart_data = [ChartDataPoint(**d) for d in chart_data_raw]
 
     return SearchApiResponse(
         search_id=search_record.id,
@@ -140,6 +269,7 @@ async def search_products(
 @router.post("/search/{search_id}/sync", response_model=SyncResponse)
 async def sync_search(
     search_id: int,
+    data: SyncRequest = None,
     db: Session = Depends(get_db),
     user: User = Depends(require_auth),
 ):
@@ -157,31 +287,136 @@ async def sync_search(
             detail="Riwayat pencarian tidak ditemukan"
         )
 
-    print(f"[Sync] Re-scraping: {existing.keyword}")
-    result = await asyncio.to_thread(scrape_search, existing.keyword, 10)
+    sort_by = existing.sort_by or "default"
+    product_limit = existing.total_products or 10
+    marketplace = (data.marketplace if data and data.marketplace else existing.marketplace) or "tokopedia"
 
-    db.query(Review).filter(
-        Review.product_id.in_(
-            db.query(Product.id).filter(Product.search_id == existing.id)
-        )
-    ).delete(synchronize_session=False)
-    db.query(Product).filter(Product.search_id == existing.id).delete()
+    print(f"[Sync] Re-scraping: {existing.keyword} (sort_by={sort_by}, marketplace={marketplace})")
+    result = await asyncio.to_thread(scrape_search, existing.keyword, product_limit, sort_by, marketplace)
+
+    if data and data.marketplace and data.marketplace != existing.marketplace:
+        existing.marketplace = data.marketplace
+        db.commit()
+
+    existing_products = db.query(Product).filter(Product.search_id == existing.id).all()
+
+    for p in existing_products:
+        db.add(ProductSnapshot(
+            product_id=p.id,
+            product_name=p.name,
+            review_count=p.review_count or 0,
+            sold_count=p.sold_count or 0,
+            price=p.price or 0,
+            rating=p.rating or 0,
+        ))
+    db.flush()
+
+    existing_map = {p.shopee_url: p for p in existing_products}
+    scraped_urls = set()
+
+    for p_data in result["products"]:
+        url = p_data.get("shopee_url", "")
+        scraped_urls.add(url)
+        product_marketplace = p_data.get("marketplace", marketplace)
+
+        if url in existing_map:
+            product = existing_map[url]
+            product.sold_count = p_data.get("sold_count", product.sold_count) or product.sold_count
+            product.rating = p_data.get("rating", product.rating) or product.rating
+            product.price = p_data.get("price", product.price) or product.price
+            product.review_count = p_data.get("review_count", product.review_count) or product.review_count
+            product.velocity = p_data.get("velocity", product.velocity) or product.velocity
+            product.image_url = p_data.get("image_url", product.image_url) or product.image_url
+            product.marketplace = product_marketplace
+        else:
+            db.add(Product(
+                search_id=existing.id,
+                name=p_data.get("name", ""),
+                price=p_data.get("price", 0) or 0,
+                sold_count=p_data.get("sold_count", 0) or 0,
+                rating=p_data.get("rating", 0) or 0,
+                review_count=p_data.get("review_count", 0) or 0,
+                shop_name=p_data.get("shop_name", ""),
+                image_url=p_data.get("image_url", ""),
+                shopee_url=url,
+                velocity=p_data.get("velocity", "0%/jam"),
+                description=p_data.get("description", ""),
+                marketplace=product_marketplace,
+            ))
+
+    for p in existing_products:
+        if p.shopee_url and p.shopee_url not in scraped_urls:
+            db.query(Review).filter(Review.product_id == p.id).delete()
+            db.delete(p)
+
+    db.commit()
 
     search_record = db.query(SearchHistory).filter(SearchHistory.id == existing.id).first()
-    search_record.product_count = len(result["products"])
+    products_after = db.query(Product).filter(Product.search_id == existing.id).all()
+    search_record.product_count = len(products_after)
     search_record.total_products = result["metrics"]["total_products"]
     search_record.avg_price = result["metrics"]["avg_price"]
     search_record.market_volume = result["metrics"]["market_volume"]
     search_record.top_velocity = result["metrics"]["top_velocity"]
     db.commit()
 
-    _save_products(db, search_record, result["products"])
-
-    await asyncio.to_thread(_update_ratings_from_reviews, db, search_record.id)
+    if marketplace == "tokopedia":
+        await asyncio.to_thread(_update_ratings_from_reviews, db, search_record.id, 10)
 
     products = db.query(Product).filter(Product.search_id == search_record.id).all()
-    chart_data_raw = generate_chart_data(existing.keyword, result["products"])
-    chart_data = [ChartDataPoint(**d) for d in chart_data_raw]
+    if sort_by == "8":
+        products = sorted(products, key=lambda p: (p.sold_count or 0), reverse=True)
+    elif sort_by == "5":
+        products = sorted(products, key=lambda p: (p.rating or 0, p.review_count or 0), reverse=True)
+    elif sort_by == "best":
+        def _calc_score_sync(p):
+            sold = p.sold_count or 0
+            rating = p.rating or 0
+            reviews = p.review_count or 0
+            return (sold * 0.4) + (rating * 20 * 0.3) + (reviews * 0.3)
+        products = sorted(products, key=_calc_score_sync, reverse=True)
+    else:
+        products = sorted(products, key=lambda p: (p.sold_count or 0), reverse=True)
+
+    snapshots = db.query(ProductSnapshot).filter(
+        ProductSnapshot.product_id.in_([p.id for p in products])
+    ).order_by(ProductSnapshot.scraped_at.asc()).all()
+    snapshot_data = [
+        {
+            "product_id": s.product_id,
+            "review_count": s.review_count or 0,
+            "sold_count": s.sold_count or 0,
+            "scraped_at": s.scraped_at.isoformat() if s.scraped_at else "",
+        }
+        for s in snapshots
+    ]
+    snapshot_chart = generate_chart_data_from_snapshots(snapshot_data)
+
+    all_reviews = []
+    for p in products:
+        try:
+            reviews = db.query(Review).filter(Review.product_id == p.id).all()
+            for r in reviews:
+                all_reviews.append({"created_at": r.created_at.isoformat() if r.created_at else ""})
+        except Exception:
+            pass
+    review_chart = generate_chart_data_from_reviews(all_reviews, existing.keyword)
+
+    if snapshot_chart or review_chart:
+        combined = combine_chart_data(snapshot_chart, review_chart)
+        chart_data = [ChartDataPoint(**d) for d in combined]
+    else:
+        if marketplace == "all":
+            topo_products = [p for p in result["products"] if (p.get("marketplace") or "tokopedia") == "tokopedia"]
+            shopee_products = [p for p in result["products"] if p.get("marketplace") == "shopee"]
+            chart_data_raw = []
+            if topo_products:
+                chart_data_raw += generate_chart_data(existing.keyword, topo_products, marketplace="tokopedia")
+            if shopee_products:
+                chart_data_raw += generate_chart_data(existing.keyword, shopee_products, marketplace="shopee")
+        else:
+            chart_data_raw = generate_chart_data(existing.keyword, result["products"], marketplace=marketplace)
+        chart_data = [ChartDataPoint(**d) for d in chart_data_raw]
 
     from datetime import datetime, timezone
     synced_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")

@@ -32,12 +32,27 @@ class SearchHistory(Base):
     avg_price = Column(Float, default=0)
     market_volume = Column(String(50), default="0")
     top_velocity = Column(String(50), default="0%")
+    sort_by = Column(String(20), default="default")
+    marketplace = Column(String(50), default="tokopedia")
     auto_crawl = Column(Boolean, default=False)
     last_crawled_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
     user = relationship("User", back_populates="searches")
-    products = relationship("Product", back_populates="search", cascade="all, delete-orphan")
+    products = relationship("Product", back_populates="search")
+
+
+class ProductSnapshot(Base):
+    __tablename__ = "product_snapshots"
+
+    id = Column(Integer, primary_key=True, index=True)
+    product_id = Column(Integer, ForeignKey("products.id"), nullable=False)
+    product_name = Column(String(500), default="")
+    review_count = Column(Integer, default=0)
+    sold_count = Column(Integer, default=0)
+    price = Column(Integer, default=0)
+    rating = Column(Float, default=0)
+    scraped_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
 
 class Product(Base):
@@ -60,6 +75,7 @@ class Product(Base):
     weight = Column(String(50), default="")
     variants = Column(Text, default="")
     stock = Column(Integer, default=0)
+    marketplace = Column(String(50), default="tokopedia")
     scraped_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
     search = relationship("SearchHistory", back_populates="products")

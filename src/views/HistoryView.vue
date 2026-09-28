@@ -91,9 +91,27 @@
               <span class="text-xs text-text-muted">· {{ selectedIds.length }} dipilih</span>
             </div>
             <div class="flex items-center gap-2">
+              <select
+                v-model="syncMarketplace"
+                class="px-3 py-1.5 bg-[#F8F9FA] border border-border-color rounded-lg text-xs text-primary focus:ring-2 focus:ring-accent outline-none cursor-pointer"
+              >
+                <option value="">Marketplace Tersimpan</option>
+                <option value="tokopedia">Tokopedia</option>
+                <option value="shopee">Shopee</option>
+                <option value="all">Semua</option>
+              </select>
+              <button
+                @click="mergeSelected"
+                :disabled="syncingAll || merging || selectedIds.length < 2"
+                class="inline-flex items-center gap-2 px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <svg v-if="!merging" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 14v6m-3-3h6M6 10h2a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v2a2 2 0 002 2zm10 0h2a2 2 0 002-2V6a2 2 0 00-2-2h-2a2 2 0 00-2 2v2a2 2 0 002 2zM6 20h2a2 2 0 002-2v-2a2 2 0 00-2-2H6a2 2 0 00-2 2v2a2 2 0 002 2z" /></svg>
+                <svg v-else class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path></svg>
+                {{ merging ? 'Menggabungkan...' : 'Gabung' }}
+              </button>
               <button
                 @click="syncSelected"
-                :disabled="syncingAll || selectedIds.length === 0"
+                :disabled="syncingAll || merging || selectedIds.length === 0"
                 class="inline-flex items-center gap-2 px-4 py-1.5 bg-accent hover:bg-accent-hover text-white text-sm font-semibold rounded-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <svg v-if="!syncingAll" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
@@ -142,13 +160,31 @@
                   <label class="flex items-center gap-2 cursor-pointer">
                     <input
                       type="checkbox"
-                      :checked="getAutoCrawlStatus(item.id)"
-                      @change="toggleKeyword(item.id)"
+                      :checked="selectedIds.includes(item.id)"
+                      @change="toggleSelection(item.id)"
                       class="w-4 h-4 accent-accent rounded"
                     />
                     <div class="w-2.5 h-2.5 bg-accent rounded-full"></div>
                   </label>
                   <h3 class="text-lg font-bold text-primary">{{ item.keyword }}</h3>
+                  <span
+                    v-if="item.marketplace === 'shopee'"
+                    class="px-2 py-0.5 bg-orange-50 text-orange-600 text-xs font-medium rounded-full border border-orange-200"
+                  >
+                    Shopee
+                  </span>
+                  <span
+                    v-else-if="item.marketplace === 'all'"
+                    class="px-2 py-0.5 bg-blue-50 text-blue-600 text-xs font-medium rounded-full border border-blue-200"
+                  >
+                    Tokopedia + Shopee
+                  </span>
+                  <span
+                    v-else
+                    class="px-2 py-0.5 bg-teal-50 text-teal-600 text-xs font-medium rounded-full border border-teal-200"
+                  >
+                    Tokopedia
+                  </span>
                   <span
                     v-if="getAutoCrawlStatus(item.id)"
                     class="px-2 py-0.5 bg-green-50 text-green-600 text-xs font-medium rounded-full"
@@ -160,6 +196,16 @@
                 <div class="flex flex-wrap items-center gap-4 text-xs text-text-muted ml-9">
                   <span>{{ item.product_count || 0 }} Produk</span>
                   <span>{{ formatDate(item.created_at) }}</span>
+                </div>
+                <div class="flex flex-wrap items-center gap-3 text-xs ml-9 mt-2">
+                  <span class="inline-flex items-center gap-1.5 px-2.5 py-1 bg-green-50 text-green-700 font-semibold rounded-lg border border-green-100">
+                    Rp {{ formatPrice(item.avg_price) }}
+                    <span class="font-normal text-green-600">Rata-rata Harga</span>
+                  </span>
+                  <span class="inline-flex items-center gap-1.5 px-2.5 py-1 bg-orange-50 text-orange-700 font-semibold rounded-lg border border-orange-100">
+                    {{ formatAvgSales(item) }} terjual
+                    <span class="font-normal text-orange-600">Rata-rata Penjualan</span>
+                  </span>
                 </div>
               </div>
               <div class="flex items-center gap-3 ml-9 lg:ml-0">
@@ -236,9 +282,11 @@ const filterCategory = ref('')
 const isSavingAutoCrawl = ref(false)
 const autoSyncSaved = ref(false)
 const syncingAll = ref(false)
+const merging = ref(false)
 const syncProgress = ref('')
 const syncResult = ref(null)
 const selectedIds = ref([])
+const syncMarketplace = ref('')
 
 const isAutoSyncEnabled = computed(() => {
   return searchStore.autoCrawlKeywords.some(kw => kw.auto_crawl)
@@ -287,21 +335,32 @@ const toggleSelectAll = () => {
 
 const syncSelected = async () => {
   if (selectedIds.value.length === 0) return
+  if (syncingAll.value) return
   syncingAll.value = true
   syncResult.value = null
-  syncProgress.value = `0/${selectedIds.value.length}`
+
+  const total = selectedIds.value.length
+  const idsToSync = [...selectedIds.value]
+  let completed = 0
   let synced = 0
   let failed = 0
-  const total = selectedIds.value.length
-  for (const id of selectedIds.value) {
-    syncProgress.value = `${synced + failed + 1}/${total}`
+
+  syncProgress.value = `0/${total}`
+
+  const promises = idsToSync.map(async (id) => {
     try {
-      await searchStore.syncSearch(id)
+      await searchStore.syncSearch(id, syncMarketplace.value)
       synced++
     } catch (e) {
       failed++
+    } finally {
+      completed++
+      syncProgress.value = `${completed}/${total}`
     }
-  }
+  })
+
+  await Promise.allSettled(promises)
+
   syncResult.value = {
     success: failed === 0,
     message: `Sync selesai: ${synced} berhasil, ${failed} gagal dari ${total} keyword.`
@@ -309,6 +368,25 @@ const syncSelected = async () => {
   selectedIds.value = []
   syncingAll.value = false
   setTimeout(() => { syncResult.value = null }, 5000)
+}
+
+const mergeSelected = async () => {
+  if (selectedIds.value.length < 2) return
+  merging.value = true
+  syncResult.value = null
+  try {
+    await searchStore.mergeSearches([...selectedIds.value])
+    selectedIds.value = []
+    router.push('/dashboard')
+  } catch (e) {
+    syncResult.value = {
+      success: false,
+      message: e.response?.data?.detail || 'Gagal menggabungkan data.'
+    }
+    setTimeout(() => { syncResult.value = null }, 5000)
+  } finally {
+    merging.value = false
+  }
 }
 
 const formatDate = (dateString) => {
@@ -322,6 +400,16 @@ const formatDate = (dateString) => {
   if (days === 1) return 'Kemarin'
   if (days < 7) return `${days} Hari Lalu`
   return date.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })
+}
+
+const formatPrice = (price) => {
+  return Number(price || 0).toLocaleString('id-ID')
+}
+
+const formatAvgSales = (item) => {
+  const volume = parseInt(item.market_volume) || 0
+  const count = item.product_count || 0
+  return count > 0 ? Math.round(volume / count).toLocaleString('id-ID') : '0'
 }
 
 const openAnalysis = async (item) => {
@@ -348,6 +436,15 @@ const getAutoCrawlStatus = (searchId) => {
 
 const toggleKeyword = (searchId) => {
   searchStore.toggleAutoCrawlKeyword(searchId)
+}
+
+const toggleSelection = (searchId) => {
+  const index = selectedIds.value.indexOf(searchId)
+  if (index === -1) {
+    selectedIds.value.push(searchId)
+  } else {
+    selectedIds.value.splice(index, 1)
+  }
 }
 
 const toggleGlobalAutoSync = () => {

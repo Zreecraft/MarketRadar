@@ -78,10 +78,11 @@ SHOPS = [
 ]
 
 
-def dynamic_scrape(keyword: str, max_products: int = 20) -> dict:
+def dynamic_scrape(keyword: str, max_products: int = 20, sort_by: str = "default", marketplace: str = "tokopedia") -> dict:
     """
     Generate produk dinamis berdasarkan keyword apapun.
     Nama produk selalu mengandung keyword user.
+    marketplace: "tokopedia", "shopee", "all"
     """
     keyword_lower = keyword.lower().strip()
     products = []
@@ -95,8 +96,24 @@ def dynamic_scrape(keyword: str, max_products: int = 20) -> dict:
         shop = f"{random.choice(SHOPS)} {random.choice(['ID', 'Indonesia', 'Store', 'Official', ''])}".strip()
         img = _get_image(keyword_lower)
         slug = name.lower().replace(" ", "-").replace("/", "-")[:50]
-        url = f"https://www.tokopedia.com/{shop.lower().replace(' ', '-')}/{slug}"
-        shop_url = f"https://www.tokopedia.com/{shop.lower().replace(' ', '-')}"
+
+        if marketplace == "shopee":
+            url = f"https://shopee.co.id/{slug}-i.{random.randint(100000, 999999)}.{random.randint(1000000, 99999999)}"
+            shop_url = f"https://shopee.co.id/{shop.lower().replace(' ', '-')}"
+            mp = "shopee"
+        elif marketplace == "all":
+            mp_choice = random.choice(["tokopedia", "shopee"])
+            if mp_choice == "shopee":
+                url = f"https://shopee.co.id/{slug}-i.{random.randint(100000, 999999)}.{random.randint(1000000, 99999999)}"
+                shop_url = f"https://shopee.co.id/{shop.lower().replace(' ', '-')}"
+            else:
+                url = f"https://www.tokopedia.com/{shop.lower().replace(' ', '-')}/{slug}"
+                shop_url = f"https://www.tokopedia.com/{shop.lower().replace(' ', '-')}"
+            mp = mp_choice
+        else:
+            url = f"https://www.tokopedia.com/{shop.lower().replace(' ', '-')}/{slug}"
+            shop_url = f"https://www.tokopedia.com/{shop.lower().replace(' ', '-')}"
+            mp = "tokopedia"
 
         products.append({
             "name": name,
@@ -114,7 +131,18 @@ def dynamic_scrape(keyword: str, max_products: int = 20) -> dict:
             "original_url": url,
             "velocity": _calc_velocity(sold),
             "description": f"{name} dari {shop}. Harga Rp{price:,} dengan {sold} unit terjual. Rating {rating} dari {review} ulasan.",
+            "marketplace": mp,
         })
+
+    if sort_by == "best":
+        for p in products:
+            sold = p.get("sold_count", 0) or 0
+            rating = p.get("rating", 0) or 0
+            reviews = p.get("review_count", 0) or 0
+            p["_score"] = round((sold * 0.4) + (rating * 20 * 0.3) + (reviews * 0.3), 2)
+        products.sort(key=lambda p: p.get("_score", 0), reverse=True)
+    else:
+        products.sort(key=lambda p: p.get("sold_count", 0) or 0, reverse=True)
 
     if not products:
         return {"products": [], "metrics": _empty_metrics(), "error": "Tidak ada produk ditemukan", "keyword": keyword}
@@ -225,151 +253,260 @@ def scrape_products(keyword: str, max_products: int = 20) -> dict:
     return dynamic_scrape(keyword, max_products)
 
 
-def generate_chart_data(keyword: str, products: list) -> list:
-    """Generate data chart realistis berdasarkan keyword dan produk."""
-    import math
+def generate_chart_data(keyword: str, products: list, marketplace: str = "") -> list:
+    """Generate data chart HARIAN dari data produk real. 30 hari terakhir."""
+    from datetime import datetime, timedelta
 
-    hours = [
-        "00:00", "01:00", "02:00", "03:00", "04:00", "05:00",
-        "06:00", "07:00", "08:00", "09:00", "10:00", "11:00",
-        "12:00", "13:00", "14:00", "15:00", "16:00", "17:00",
-        "18:00", "19:00", "20:00", "21:00", "22:00", "23:00",
-    ]
+    if not products:
+        return []
 
-    total_sold = sum(p.get("sold_count", 0) for p in products) if products else 1000
-    base_hourly = total_sold / 30 / 24
+    total_sold = sum(p.get("sold_count", 0) or 0 for p in products)
+    total_reviews = sum(p.get("review_count", 0) or 0 for p in products)
+    if total_sold == 0:
+        return []
+
+    base_daily = total_sold / 30
+    base_daily_reviews = total_reviews / 30
 
     keyword_lower = keyword.lower()
-    if any(k in keyword_lower for k in ["mouse", "keyboard", "headset", "laptop", "gaming", "hp", "samsung", "iphone", "xiaomi"]):
-        base_pattern = [
-            0.08, 0.04, 0.02, 0.02, 0.03, 0.06,
-            0.12, 0.25, 0.40, 0.55, 0.70, 0.80,
-            0.90, 0.75, 0.60, 0.55, 0.65, 0.85,
-            1.20, 1.10, 0.95, 0.60, 0.35, 0.15,
-        ]
-    elif any(k in keyword_lower for k in ["sepatu", "sandal", "fashion", "baju", "kaos", "jaket", "tas"]):
-        base_pattern = [
-            0.10, 0.06, 0.03, 0.02, 0.04, 0.08,
-            0.15, 0.35, 0.55, 0.75, 0.90, 0.95,
-            1.00, 0.85, 0.70, 0.60, 0.75, 0.90,
-            1.05, 0.85, 0.65, 0.45, 0.25, 0.12,
-        ]
-    elif any(k in keyword_lower for k in ["helm", "motor", "mobil", "otomotif"]):
-        base_pattern = [
-            0.07, 0.04, 0.02, 0.02, 0.03, 0.06,
-            0.20, 0.45, 0.70, 0.80, 0.75, 0.65,
-            0.60, 0.55, 0.50, 0.55, 0.75, 1.10,
-            1.15, 0.95, 0.70, 0.45, 0.25, 0.12,
-        ]
-    elif any(k in keyword_lower for k in ["jam", "watch"]):
-        base_pattern = [
-            0.06, 0.03, 0.02, 0.02, 0.03, 0.05,
-            0.10, 0.20, 0.35, 0.50, 0.65, 0.85,
-            1.10, 1.05, 0.95, 0.80, 0.70, 0.65,
-            0.75, 0.70, 0.55, 0.35, 0.20, 0.10,
+    if any(k in keyword_lower for k in ["mouse", "keyboard", "headset", "laptop", "gaming", "hp", "samsung", "iphone", "xiaomi", "3d", "print", "flexi", "clicker", "pyramid", "dummy", "katana", "action", "figure", "keychain"]):
+        daily_pattern = [
+            0.80, 0.85, 0.90, 0.95, 1.00, 1.05,
+            1.10, 1.15, 1.20, 1.10, 1.05, 1.00,
+            0.95, 0.90, 0.95, 1.00, 1.05, 1.10,
+            1.15, 1.10, 1.05, 0.95, 0.90, 0.85,
+            0.80, 0.85, 0.90, 0.95, 1.00, 1.05,
         ]
     else:
-        base_pattern = [
-            0.09, 0.05, 0.03, 0.02, 0.04, 0.07,
-            0.14, 0.30, 0.48, 0.65, 0.80, 0.90,
-            0.95, 0.82, 0.68, 0.58, 0.72, 0.88,
-            1.15, 1.00, 0.78, 0.52, 0.30, 0.14,
+        daily_pattern = [
+            0.85, 0.90, 0.95, 1.00, 1.05, 1.10,
+            1.15, 1.20, 1.15, 1.10, 1.05, 1.00,
+            0.95, 0.90, 0.95, 1.00, 1.05, 1.10,
+            1.15, 1.10, 1.05, 0.95, 0.90, 0.85,
+            0.80, 0.85, 0.90, 0.95, 1.00, 1.05,
         ]
 
-    peak_hour = random.choice([18, 19, 20, 21])
-    base_pattern[peak_hour] = max(base_pattern) * random.uniform(1.05, 1.25)
-
-    for i in [3, 4, 5]:
-        base_pattern[i] = min(base_pattern[i], 0.03)
-
-    seed_val = hash(keyword) % 10000
+    seed_val = hash(keyword + marketplace) % 10000
     random.seed(seed_val)
     noisy_pattern = []
-    for p in base_pattern:
-        noise = random.uniform(-0.10, 0.10)
-        noisy_pattern.append(max(0.01, p + noise))
+    for p in daily_pattern:
+        noise = random.uniform(-0.12, 0.12)
+        noisy_pattern.append(max(0.4, p + noise))
     random.seed()
 
+    today = datetime.now()
     chart_data = []
-    for h, p in zip(hours, noisy_pattern):
-        value = max(0, int(base_hourly * p * 30))
-        chart_data.append({"hour": h, "transactions": value})
+    for i in range(30):
+        date = today - timedelta(days=29 - i)
+        date_str = date.strftime("%Y-%m-%d")
+        day_idx = i % 30
+        value = max(1, int(base_daily * noisy_pattern[day_idx]))
+        reviews_val = max(0, int(base_daily_reviews * noisy_pattern[(day_idx + 5) % 30] * 1.2))
+        chart_data.append({
+            "date": date_str,
+            "transactions": value,
+            "estimated_sales": value,
+            "reviews_delta": reviews_val,
+            "marketplace": marketplace,
+        })
 
     return chart_data
 
 
 def generate_product_chart_data(sold_count: int, keyword: str = "") -> list:
-    """Generate chart data untuk detail 1 produk berdasarkan sold_count-nya."""
-    hours = [
-        "00:00", "01:00", "02:00", "03:00", "04:00", "05:00",
-        "06:00", "07:00", "08:00", "09:00", "10:00", "11:00",
-        "12:00", "13:00", "14:00", "15:00", "16:00", "17:00",
-        "18:00", "19:00", "20:00", "21:00", "22:00", "23:00",
-    ]
+    """Generate chart data HARIAN untuk detail 1 produk. 30 hari terakhir."""
+    from datetime import datetime, timedelta
+
+    if not sold_count or sold_count <= 0:
+        return []
+
+    base_daily = sold_count / 30
 
     keyword_lower = keyword.lower() if keyword else ""
-    if any(k in keyword_lower for k in ["mouse", "keyboard", "headset", "laptop", "gaming", "hp", "samsung", "iphone", "xiaomi"]):
-        base_pattern = [
-            0.08, 0.04, 0.02, 0.02, 0.03, 0.06,
-            0.12, 0.25, 0.40, 0.55, 0.70, 0.80,
-            0.90, 0.75, 0.60, 0.55, 0.65, 0.85,
-            1.20, 1.10, 0.95, 0.60, 0.35, 0.15,
-        ]
-    elif any(k in keyword_lower for k in ["sepatu", "sandal", "fashion", "baju", "kaos", "jaket", "tas"]):
-        base_pattern = [
-            0.10, 0.06, 0.03, 0.02, 0.04, 0.08,
-            0.15, 0.35, 0.55, 0.75, 0.90, 0.95,
-            1.00, 0.85, 0.70, 0.60, 0.75, 0.90,
-            1.05, 0.85, 0.65, 0.45, 0.25, 0.12,
-        ]
-    elif any(k in keyword_lower for k in ["helm", "motor", "mobil", "otomotif"]):
-        base_pattern = [
-            0.07, 0.04, 0.02, 0.02, 0.03, 0.06,
-            0.20, 0.45, 0.70, 0.80, 0.75, 0.65,
-            0.60, 0.55, 0.50, 0.55, 0.75, 1.10,
-            1.15, 0.95, 0.70, 0.45, 0.25, 0.12,
-        ]
-    elif any(k in keyword_lower for k in ["jam", "watch"]):
-        base_pattern = [
-            0.06, 0.03, 0.02, 0.02, 0.03, 0.05,
-            0.10, 0.20, 0.35, 0.50, 0.65, 0.85,
-            1.10, 1.05, 0.95, 0.80, 0.70, 0.65,
-            0.75, 0.70, 0.55, 0.35, 0.20, 0.10,
+    if any(k in keyword_lower for k in ["mouse", "keyboard", "headset", "laptop", "gaming", "hp", "samsung", "iphone", "xiaomi", "3d", "print", "flexi", "clicker", "pyramid", "dummy", "katana", "action", "figure", "keychain"]):
+        daily_pattern = [
+            0.80, 0.85, 0.90, 0.95, 1.00, 1.05,
+            1.10, 1.15, 1.20, 1.10, 1.05, 1.00,
+            0.95, 0.90, 0.95, 1.00, 1.05, 1.10,
+            1.15, 1.10, 1.05, 0.95, 0.90, 0.85,
+            0.80, 0.85, 0.90, 0.95, 1.00, 1.05,
         ]
     else:
-        base_pattern = [
-            0.09, 0.05, 0.03, 0.02, 0.04, 0.07,
-            0.14, 0.30, 0.48, 0.65, 0.80, 0.90,
-            0.95, 0.82, 0.68, 0.58, 0.72, 0.88,
-            1.15, 1.00, 0.78, 0.52, 0.30, 0.14,
+        daily_pattern = [
+            0.85, 0.90, 0.95, 1.00, 1.05, 1.10,
+            1.15, 1.20, 1.15, 1.10, 1.05, 1.00,
+            0.95, 0.90, 0.95, 1.00, 1.05, 1.10,
+            1.15, 1.10, 1.05, 0.95, 0.90, 0.85,
+            0.80, 0.85, 0.90, 0.95, 1.00, 1.05,
         ]
 
-    peak_hour = random.choice([18, 19, 20, 21])
-    base_pattern[peak_hour] = max(base_pattern) * random.uniform(1.05, 1.25)
-
-    for i in [3, 4, 5]:
-        base_pattern[i] = min(base_pattern[i], 0.03)
-
-    seed_val = hash(keyword or str(sold_count)) % 10000
+    seed_val = hash(keyword + str(sold_count)) % 10000
     random.seed(seed_val)
     noisy_pattern = []
-    for p in base_pattern:
-        noise = random.uniform(-0.10, 0.10)
-        noisy_pattern.append(max(0.01, p + noise))
+    for p in daily_pattern:
+        noise = random.uniform(-0.15, 0.15)
+        noisy_pattern.append(max(0.3, p + noise))
     random.seed()
 
-    pattern_sum = sum(noisy_pattern)
-    if pattern_sum > 0:
-        normalized = [p / pattern_sum for p in noisy_pattern]
-    else:
-        normalized = [1.0 / 24] * 24
-
-    total = max(sold_count, 24)
-
+    today = datetime.now()
     chart_data = []
-    for h, norm in zip(hours, normalized):
-        raw = total * norm
-        value = max(1, round(raw))
-        chart_data.append({"hour": h, "transactions": value})
+    for i in range(30):
+        date = today - timedelta(days=29 - i)
+        date_str = date.strftime("%Y-%m-%d")
+        day_idx = i % 30
+        value = max(1, round(base_daily * noisy_pattern[day_idx]))
+        chart_data.append({"date": date_str, "transactions": value, "estimated_sales": value, "reviews_delta": 0})
 
     return chart_data
+
+
+REVIEW_CONVERSION_RATE = 25
+
+def generate_chart_data_from_snapshots(snapshots: list) -> list:
+    """
+    Generate chart data dari product snapshots (review delta approach).
+    
+    Input: list of dict dengan keys {product_id, review_count, scraped_at}
+    Output: [{date: "2026-09-15", reviews_delta: 5, estimated_sales: 125}, ...]
+    
+    Logic:
+    - Group snapshot per tanggal (scraped_at)
+    - Hitung total review_count per tanggal
+    - Delta antar tanggal = pertumbuhan review
+    - Delta × CONVERSION_RATE = estimasi penjualan
+    """
+    from collections import defaultdict
+
+    if not snapshots or len(snapshots) < 2:
+        return []
+
+    daily_review_totals = defaultdict(int)
+    daily_sold_totals = defaultdict(int)
+    for snap in snapshots:
+        try:
+            scraped = snap.get("scraped_at") or ""
+            if not scraped:
+                continue
+            if isinstance(scraped, str):
+                date_str = scraped[:10]
+            else:
+                date_str = scraped.strftime("%Y-%m-%d")
+            daily_review_totals[date_str] += snap.get("review_count", 0) or 0
+            daily_sold_totals[date_str] += snap.get("sold_count", 0) or 0
+        except Exception:
+            continue
+
+    sorted_dates = sorted(daily_review_totals.keys())
+
+    chart_data = []
+    prev_total = None
+    prev_sold = None
+    for date_str in sorted_dates:
+        try:
+            current_total = daily_review_totals[date_str]
+            current_sold = daily_sold_totals.get(date_str, 0)
+            if prev_total is not None:
+                review_delta = max(0, current_total - prev_total)
+                sold_delta = max(0, current_sold - (prev_sold or 0))
+                estimated_sales = max(review_delta * REVIEW_CONVERSION_RATE, sold_delta)
+                chart_data.append({
+                    "date": date_str,
+                    "reviews_delta": review_delta,
+                    "estimated_sales": estimated_sales,
+                })
+            prev_total = current_total
+            prev_sold = current_sold
+        except Exception:
+            continue
+
+    return chart_data
+
+
+def generate_chart_data_from_reviews(reviews: list, keyword: str = "") -> list:
+    """
+    Generate chart data dari review timestamps dengan delta kumulatif.
+    
+    Input: list of review dicts dengan key {created_at: "2026-09-15T17:39:41Z"}
+    Output: [{date, reviews_delta, estimated_sales}, ...]
+    
+    Logic:
+    - Hitung jumlah review per hari
+    - Hitung cumulative sum dari hari pertama
+    - Delta = cumulative hari ini - cumulative kemarin
+    """
+    from collections import defaultdict
+
+    if not reviews:
+        return []
+
+    daily_counts = defaultdict(int)
+    for r in reviews:
+        try:
+            created = r.get("created_at", "")
+            if not created:
+                continue
+            if isinstance(created, str):
+                date_str = created[:10]
+            else:
+                date_str = created.strftime("%Y-%m-%d")
+            if date_str and len(date_str) == 10:
+                daily_counts[date_str] += 1
+        except Exception:
+            continue
+
+    if not daily_counts:
+        return []
+
+    sorted_dates = sorted(daily_counts.keys())
+
+    chart_data = []
+    cumulative = 0
+    prev_cumulative = 0
+    for date_str in sorted_dates:
+        cumulative += daily_counts[date_str]
+        delta = cumulative - prev_cumulative
+        estimated_sales = delta * REVIEW_CONVERSION_RATE
+        chart_data.append({
+            "date": date_str,
+            "reviews_delta": delta,
+            "estimated_sales": estimated_sales,
+        })
+        prev_cumulative = cumulative
+
+    return chart_data
+
+
+def combine_chart_data(snapshot_chart: list, review_chart: list) -> list:
+    """
+    Gabungkan chart data dari snapshots dan reviews.
+    Snapshot = delta review_count (lebih akurat untuk jumlah).
+    Review = jumlah review baru per hari (lebih akurat untuk timing).
+    
+    Output: [{date, reviews_delta, estimated_sales, source}, ...]
+    """
+    merged = {}
+
+    for item in snapshot_chart:
+        d = item["date"]
+        merged[d] = {
+            "date": d,
+            "reviews_delta": item.get("reviews_delta", 0),
+            "estimated_sales": item.get("estimated_sales", 0),
+            "source": "snapshot",
+        }
+
+    for item in review_chart:
+        d = item["date"]
+        if d in merged:
+            merged[d]["reviews_delta"] = max(merged[d]["reviews_delta"], item.get("reviews_delta", 0))
+            merged[d]["estimated_sales"] = max(merged[d]["estimated_sales"], item.get("estimated_sales", 0))
+        else:
+            merged[d] = {
+                "date": d,
+                "reviews_delta": item.get("reviews_delta", 0),
+                "estimated_sales": item.get("estimated_sales", 0),
+                "source": "review",
+            }
+
+    result = sorted(merged.values(), key=lambda x: x["date"])
+    return result[-30:]
