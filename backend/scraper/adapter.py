@@ -6,7 +6,7 @@ Scraper Adapter - 2 Actor Apify untuk MarketRadar
 product_url digunakan sebagai Primary Key untuk menghubungkan data antar scraper.
 
 Hardening:
-- Hard limit backend: min(user_limit, 20) untuk search, min(limit, 15) untuk review
+- Hard limit backend: min(user_limit, 20) untuk search, min(limit, 40) untuk review
 - Timeout 30 detik pada eksekusi Apify Client call
 - Image URL cleanup (// -> https://)
 - Fallback otomatis ke mock data jika scraping gagal
@@ -15,19 +15,27 @@ Hardening:
 import os
 import re
 import time
-from datetime import datetime, timezone
-from dotenv import load_dotenv
+from datetime import datetime, timezone, timedelta
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout
 from services.mock_scraper import dynamic_scrape, _calc_velocity
-
-load_dotenv(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env"))
-
-APIFY_TOKEN = os.getenv("APIFY_API_TOKEN", "")
 
 SEARCH_ACTOR = "qQffz2jfaf98kLf6k"
 REVIEW_ACTOR = "xEjq9meAezEptW9Ox"
 
-APIFY_TIMEOUT_SECONDS = 30
+APIFY_TIMEOUT_SECONDS = 60
+
+_topo_token_index = 0
+
+
+def _get_topo_token():
+    global _topo_token_index
+    from config import APIFY_TOKENS
+    if not APIFY_TOKENS:
+        raise RuntimeError("No Apify tokens configured")
+    token = APIFY_TOKENS[_topo_token_index % len(APIFY_TOKENS)]
+    _topo_token_index += 1
+    print(f"[TokenRot] Using token: ...{token[-8:]} (index={_topo_token_index})")
+    return token
 
 
 def _clean_product_url(url: str) -> str:
@@ -106,23 +114,116 @@ def _send_scraper_alert(error_type: str, details: str):
         print(f"[ScraperAdapter] Alert failed: {e}")
 
 
-def scrape_search(keyword: str, user_limit: int = 10) -> dict:
+def scrape_search(keyword: str, user_limit: int = 10, sort_by: str = "default", marketplace: str = "tokopedia") -> dict:
     """
-    Search Scraper - ambil hasil pencarian dari Tokopedia.
+    Search Scraper - ambil hasil pencarian berdasarkan marketplace.
+    marketplace: "tokopedia", "shopee", "all"
     Hard limit: min(user_limit, 20).
-    Timeout: 30 detik.
-    Fallback: mock data jika gagal.
-    Return: {products: [...], metrics: {...}, error: str|None, keyword: str}
     """
-    safe_limit = min(user_limit, 20)
+    if marketplace == "shopee":
+        from scraper.shopee_scraper import scrape_search_shopee
+        return scrape_search_shopee(keyword, user_limit, sort_by)
+    elif marketplace == "all":
+        return _scrape_all_marketplaces(keyword, user_limit, sort_by)
+    else:
+        return _scrape_tokopedia(keyword, user_limit, sort_by)
+
+
+def _scrape_all_marketplaces(keyword: str, limit: int, sort_by: str) -> dict:
+    """Scrape Tokopedia + Shopee parallel, merge results."""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    results = {}
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        futures = {
+            executor.submit(_scrape_tokopedia, keyword, limit, sort_by): "tokopedia",
+            executor.submit(_scrape_search_shopee_safe, keyword, limit, sort_by): "shopee",
+        }
+        for future in as_completed(futures):
+            mp = futures[future]
+            try:
+                results[mp] = future.result()
+            except Exception as e:
+                print(f"[MergeScrape] Error for {mp}: {e}")
+                results[mp] = {
+                    "products": [],
+                    "metrics": {"total_products": 0, "avg_price": 0, "market_volume": "0", "top_velocity": "+0%"},
+                    "error": str(e),
+                    "keyword": keyword,
+                }
+
+    topo = results.get("tokopedia", {"products": [], "metrics": {}})
+    shopee = results.get("shopee", {"products": [], "metrics": {}})
+
+    all_products = topo.get("products", []) + shopee.get("products", [])
+    all_reviews = shopee.get("reviews", [])
+
+    if not all_products:
+        return {
+            "products": [],
+            "metrics": {"total_products": 0, "avg_price": 0, "market_volume": "0", "top_velocity": "+0%"},
+            "error": "Tidak ada produk ditemukan dari kedua marketplace",
+            "keyword": keyword,
+        }
+
+    total_sold = sum(p.get("sold_count", 0) or 0 for p in all_products)
+    prices = [p.get("price", 0) or 0 for p in all_products if p.get("price", 0) > 0]
+    avg_price = sum(prices) // len(prices) if prices else 0
+
+    metrics = {
+        "total_products": len(all_products),
+        "avg_price": avg_price,
+        "market_volume": str(total_sold),
+        "top_velocity": topo.get("metrics", {}).get("top_velocity", "+0%"),
+        "total_tokopedia": len(topo.get("products", [])),
+        "total_shopee": len(shopee.get("products", [])),
+    }
+
+    errors = []
+    if topo.get("error"):
+        errors.append(f"Tokopedia: {topo['error']}")
+    if shopee.get("error"):
+        errors.append(f"Shopee: {shopee['error']}")
+
+    print(f"[MergeScrape] OK: {len(all_products)} produk ({metrics['total_tokopedia']} Toko + {metrics['total_shopee']} Shopee)")
+
+    return {
+        "products": all_products,
+        "metrics": metrics,
+        "reviews": all_reviews,
+        "error": "; ".join(errors) if errors else None,
+        "keyword": keyword,
+    }
+
+
+def _scrape_search_shopee_safe(keyword: str, limit: int, sort_by: str) -> dict:
+    """Wrapper untuk Shopee search dengan error handling."""
+    try:
+        from scraper.shopee_scraper import scrape_search_shopee
+        return scrape_search_shopee(keyword, limit, sort_by)
+    except Exception as e:
+        print(f"[ShopeeSearch] Import/call error: {e}")
+        return {
+            "products": [],
+            "metrics": {"total_products": 0, "avg_price": 0, "market_volume": "0", "top_velocity": "+0%"},
+            "error": str(e),
+            "keyword": keyword,
+        }
+
+
+def _scrape_tokopedia(keyword: str, limit: int, sort_by: str) -> dict:
+    """Scrape Tokopedia - existing logic."""
+    safe_limit = min(limit, 20)
 
     try:
         from apify_client import ApifyClient
 
-        print(f"[SearchScraper] Searching: '{keyword}' (limit={safe_limit})")
-        client = ApifyClient(APIFY_TOKEN)
+        print(f"[SearchScraper] Searching: '{keyword}' (limit={safe_limit}, sort_by={sort_by})")
+        client = ApifyClient(_get_topo_token())
 
         search_url = f"https://www.tokopedia.com/search?st=&q={keyword.replace(' ', '+')}&srp_component_id=02.01.00.00&srp_page_id=&srp_page_title=&navsource="
+        if sort_by and sort_by != "default":
+            search_url += f"&ob={sort_by}"
 
         run_input = {
             "startUrl": search_url,
@@ -143,7 +244,10 @@ def scrape_search(keyword: str, user_limit: int = 10) -> dict:
                 continue
 
             raw_price = str(item.get("price", "0"))
-            clean_price = int(re.sub(r"[^\d]", "", raw_price) or 0)
+            try:
+                clean_price = int(re.sub(r"[^\d]", "", raw_price) or 0)
+            except (ValueError, TypeError):
+                clean_price = 0
 
             raw_sold = str(item.get("sold_count") or item.get("sold") or "0")
             clean_sold = _parse_sold(raw_sold)
@@ -165,12 +269,6 @@ def scrape_search(keyword: str, user_limit: int = 10) -> dict:
                 review_count = int(raw_review) if raw_review else 0
             except (ValueError, TypeError):
                 review_count = 0
-
-            if review_count == 0 and clean_sold > 10:
-                import random
-                random.seed(hash(raw_title or "") % 10000)
-                review_count = max(1, int(clean_sold * random.uniform(0.1, 0.5)))
-                random.seed()
 
             img = item.get("image_url") or item.get("image") or ""
             if not img and item.get("image_urls"):
@@ -201,15 +299,31 @@ def scrape_search(keyword: str, user_limit: int = 10) -> dict:
                 "shop_url": str(shop_url),
                 "velocity": _calc_velocity(clean_sold),
                 "description": "",
+                "marketplace": "tokopedia",
             })
 
         products = products[:safe_limit]
 
+        if sort_by == "8":
+            products.sort(key=lambda p: p.get("sold_count", 0) or 0, reverse=True)
+        elif sort_by == "5":
+            products.sort(key=lambda p: (p.get("rating", 0) or 0, p.get("review_count", 0) or 0), reverse=True)
+        elif sort_by == "best":
+            for p in products:
+                sold = p.get("sold_count", 0) or 0
+                rating = p.get("rating", 0) or 0
+                reviews = p.get("review_count", 0) or 0
+                p["_score"] = round((sold * 0.4) + (rating * 20 * 0.3) + (reviews * 0.3), 2)
+            products.sort(key=lambda p: p.get("_score", 0), reverse=True)
+
         if products:
-            total_sold = sum(p["sold_count"] for p in products)
-            avg_price = sum(p["price"] for p in products) // len(products)
-            velocities = [float(p["velocity"].replace("%/jam", "")) for p in products if p["velocity"]]
-            top_vel = max(velocities) if velocities else 0
+            total_sold = sum(p.get("sold_count", 0) or 0 for p in products)
+            avg_price = sum(p.get("price", 0) or 0 for p in products) // max(len(products), 1)
+            try:
+                velocities = [float(p.get("velocity", "0").replace("%/jam", "").replace("+", "")) for p in products if p.get("velocity")]
+                top_vel = max(velocities) if velocities else 0
+            except (ValueError, TypeError):
+                top_vel = 0
 
             metrics = {
                 "total_products": len(products),
@@ -228,20 +342,30 @@ def scrape_search(keyword: str, user_limit: int = 10) -> dict:
         error_msg = f"Apify timeout after {APIFY_TIMEOUT_SECONDS}s for keyword '{keyword}'"
         print(f"[SearchScraper] {error_msg}")
         _send_scraper_alert("SCRAPE_TIMEOUT", error_msg)
-        return _fallback_scrape(keyword, safe_limit, error_msg)
+        return {
+            "products": [],
+            "metrics": {"total_products": 0, "avg_price": 0, "market_volume": "0", "top_velocity": "+0%"},
+            "error": f"Timeout {APIFY_TIMEOUT_SECONDS}s",
+            "keyword": keyword,
+        }
 
     except Exception as e:
         error_msg = f"Apify Error: {str(e)}"
         print(f"[SearchScraper] {error_msg}")
         _send_scraper_alert("SCRAPE_ERROR", error_msg)
-        return _fallback_scrape(keyword, safe_limit, error_msg)
+        return {
+            "products": [],
+            "metrics": {"total_products": 0, "avg_price": 0, "market_volume": "0", "top_velocity": "+0%"},
+            "error": error_msg,
+            "keyword": keyword,
+        }
 
 
-def _fallback_scrape(keyword: str, limit: int, error_msg: str) -> dict:
+def _fallback_scrape(keyword: str, limit: int, error_msg: str, sort_by: str = "default", marketplace: str = "tokopedia") -> dict:
     """Fallback ke mock data jika Apify gagal."""
-    print(f"[SearchScraper] Falling back to mock data for '{keyword}'")
+    print(f"[SearchScraper] Falling back to mock data for '{keyword}' (marketplace={marketplace})")
     try:
-        result = dynamic_scrape(keyword, limit)
+        result = dynamic_scrape(keyword, limit, sort_by, marketplace)
         result["error"] = f"Fallback mode: {error_msg}"
         return result
     except Exception as mock_err:
@@ -346,10 +470,13 @@ def generate_mock_reviews(product_name: str, product_rating: float, count: int =
             else:
                 r = 1; comment = random.choice(NEGATIVE_1)
 
+        days_ago = random.randint(0, 14)
+        mock_dt = datetime.now(timezone.utc) - timedelta(days=days_ago)
         reviews.append({
             "username": random.choice(NAMES),
             "rating": float(r),
             "comment": comment,
+            "created_at": mock_dt.isoformat(),
         })
 
     random.seed()
@@ -358,14 +485,29 @@ def generate_mock_reviews(product_name: str, product_rating: float, count: int =
 
 def scrape_product_reviews(product_url: str, limit: int = 10) -> list:
     """
-    Review Scraper - ambil ulasan produk dari Tokopedia (on-demand).
-    Hard limit: min(limit, 15).
+    Review Scraper - ambil ulasan produk (Tokopedia atau Shopee).
+    Hard limit: min(limit, 40).
     Jika Apify gagal, fallback ke mock review realistis.
-    Return: [{username, rating, comment}, ...]
+    Return: [{username, rating, comment, created_at}, ...]
     """
-    safe_review_limit = min(limit, 15)
+    safe_review_limit = min(limit, 40)
 
-    if not product_url or "tokopedia.com" not in product_url:
+    if not product_url:
+        return []
+
+    if "shopee" in product_url:
+        try:
+            from scraper.shopee_scraper import scrape_shopee_reviews
+            reviews = scrape_shopee_reviews(product_url, safe_review_limit)
+            if reviews:
+                return reviews
+            print(f"[ReviewScraper] Shopee returned empty (no mock fallback)")
+        except Exception as e:
+            print(f"[ReviewScraper] Shopee review error: {e}")
+
+        return []
+
+    if "tokopedia.com" not in product_url:
         return []
 
     try:
@@ -373,13 +515,13 @@ def scrape_product_reviews(product_url: str, limit: int = 10) -> list:
 
         clean_url = _clean_product_url(product_url)
         print(f"[ReviewScraper] Fetching: {clean_url[:80]}... (limit={safe_review_limit})")
-        client = ApifyClient(APIFY_TOKEN)
+        client = ApifyClient(_get_topo_token())
 
         run_input = {
             "product_url": clean_url,
             "product_id": "",
             "results_wanted": safe_review_limit,
-            "max_pages": 2,
+            "max_pages": 5,
             "sort_by": "create_time desc",
         }
 
@@ -398,10 +540,12 @@ def scrape_product_reviews(product_url: str, limit: int = 10) -> list:
                 review_rating = 0
             comment = item.get("review_text") or item.get("comment") or ""
 
+            raw_created = item.get("review_time_iso") or item.get("created_at") or item.get("fetched_at") or ""
             reviews.append({
                 "username": str(username)[:255],
                 "rating": review_rating,
                 "comment": str(comment)[:2000],
+                "created_at": str(raw_created)[:50] if raw_created else "",
             })
 
             if len(reviews) >= safe_review_limit:
@@ -412,11 +556,13 @@ def scrape_product_reviews(product_url: str, limit: int = 10) -> list:
 
     except FuturesTimeout:
         print(f"[ReviewScraper] Timeout after {APIFY_TIMEOUT_SECONDS}s, using mock reviews")
-        return generate_mock_reviews(product_url, 4.5, safe_review_limit)
+        product_name = product_url.split("/")[-1][:60] if product_url else "Unknown"
+        return generate_mock_reviews(product_name, 4.5, safe_review_limit)
 
     except Exception as e:
         print(f"[ReviewScraper] Error: {e}, using mock reviews")
-        return generate_mock_reviews(product_url, 4.5, safe_review_limit)
+        product_name = product_url.split("/")[-1][:60] if product_url else "Unknown"
+        return generate_mock_reviews(product_name, 4.5, safe_review_limit)
 
 
 def parse_review_summary(raw_reviews: list) -> dict:
@@ -525,27 +671,32 @@ def format_relative_time(timestamp) -> str:
         return f"{days} hari yang lalu"
 
 
-def scrape_products(keyword: str, max_products: int = 10) -> dict:
+def scrape_products(keyword: str, max_products: int = 10, marketplace: str = "tokopedia") -> dict:
     """Interface utama - scrape search results (backward compat)."""
-    return scrape_search(keyword, max_products)
+    return scrape_search(keyword, max_products, marketplace=marketplace)
 
 
 def _parse_sold(raw: str) -> int:
-    """Parse sold count: '1,2rb terjual' -> 1200, '500+ terjual' -> 500"""
-    text = raw.lower().replace("terjual", "").replace("+", "").strip()
-    if not text or text == "0":
+    """Parse sold count: '1,2rb terjual' -> 1200, '500+ terjual' -> 500. Null-safe."""
+    try:
+        if not raw:
+            return 0
+        text = str(raw).lower().replace("terjual", "").replace("+", "").strip()
+        if not text or text == "0":
+            return 0
+        if "rb" in text:
+            num = text.replace("rb", "").strip().replace(",", ".")
+            try:
+                return int(float(num) * 1000)
+            except (ValueError, TypeError):
+                return 0
+        if "jt" in text:
+            num = text.replace("jt", "").strip().replace(",", ".")
+            try:
+                return int(float(num) * 1000000)
+            except (ValueError, TypeError):
+                return 0
+        cleaned = re.sub(r"[^\d]", "", text)
+        return int(cleaned) if cleaned else 0
+    except Exception:
         return 0
-    if "rb" in text:
-        num = text.replace("rb", "").strip().replace(",", ".")
-        try:
-            return int(float(num) * 1000)
-        except ValueError:
-            return 0
-    if "jt" in text:
-        num = text.replace("jt", "").strip().replace(",", ".")
-        try:
-            return int(float(num) * 1000000)
-        except ValueError:
-            return 0
-    cleaned = re.sub(r"[^\d]", "", text)
-    return int(cleaned) if cleaned else 0

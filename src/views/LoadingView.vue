@@ -84,11 +84,19 @@ const router = useRouter()
 const searchStore = useSearchStore()
 
 const progress = ref(0)
-const currentStatus = ref('Menghubungkan ke Tokopedia...')
+const currentStatus = ref('Menghubungkan ke marketplace...')
 const currentSubstatus = ref('Sedang mengambil data produk secara real-time')
 
-const platforms = ref([
+const mp = searchStore.currentSearch?.marketplace || 'tokopedia'
+const isAll = mp === 'all'
+
+const platforms = ref(isAll ? [
   { name: 'Tokopedia', label: 'Scraping', status: 'pending' },
+  { name: 'Shopee', label: 'Scraping', status: 'pending' },
+  { name: 'Apify', label: 'Proses', status: 'pending' },
+  { name: 'Dashboard', label: 'Menyiapkan', status: 'pending' }
+] : [
+  { name: mp === 'shopee' ? 'Shopee' : 'Tokopedia', label: 'Scraping', status: 'pending' },
   { name: 'Apify', label: 'Proses', status: 'pending' },
   { name: 'Dashboard', label: 'Menyiapkan', status: 'pending' }
 ])
@@ -102,33 +110,41 @@ onMounted(async () => {
     return
   }
 
-  // Step 1: Mulai scraping (tunggu SELESAI)
+  const mpLabel = isAll ? 'Tokopedia & Shopee' : (mp === 'shopee' ? 'Shopee' : 'Tokopedia')
   platforms.value[0].status = 'active'
-  currentStatus.value = 'Scraping Tokopedia untuk "' + keyword + '"...'
+  currentStatus.value = `Scraping ${mpLabel} untuk "${keyword}"...`
   currentSubstatus.value = 'Apify sedang mengambil data real-time (~10 detik)'
 
   let searchData = null
   try {
     searchData = await searchStore.search(
       keyword,
-      searchStore.currentSearch?.category || '',
-      searchStore.currentSearch?.segment || ''
+      searchStore.currentSearch?.sort_by || 'default',
+      searchStore.currentSearch?.product_limit || 10,
+      searchStore.currentSearch?.review_limit || 10,
+      mp
     )
   } catch (e) {
     console.error('[Loading] Search error:', e)
   }
 
-  // Step 2: Scraping selesai, mulai animasi
   platforms.value[0].status = 'done'
-  platforms.value[1].status = 'active'
+  if (isAll && platforms.value.length > 3) {
+    platforms.value[1].status = 'done'
+    platforms.value[2].status = 'active'
+  } else {
+    platforms.value[1].status = 'active'
+  }
   currentStatus.value = 'Data berhasil diambil!'
   currentSubstatus.value = 'Memproses data produk...'
   progress.value = 60
 
   await new Promise(r => setTimeout(r, 800))
 
-  platforms.value[1].status = 'done'
-  platforms.value[2].status = 'active'
+  const apifyIdx = isAll ? 2 : 1
+  const dashIdx = isAll ? 3 : 2
+  platforms.value[apifyIdx].status = 'done'
+  platforms.value[dashIdx].status = 'active'
   currentStatus.value = 'Menyiapkan Dashboard...'
   currentSubstatus.value = 'Data siap ditampilkan'
   progress.value = 90
@@ -141,7 +157,6 @@ onMounted(async () => {
 
   await new Promise(r => setTimeout(r, 400))
 
-  // Step 3: Navigate ke dashboard
   if (searchData && searchData.products && searchData.products.length > 0) {
     console.log('[Loading] Navigasi ke dashboard dengan', searchData.products.length, 'produk')
     router.push('/dashboard')

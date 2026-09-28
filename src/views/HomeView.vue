@@ -37,23 +37,21 @@
             />
           </div>
 
-          <div class="flex flex-col sm:flex-row gap-4">
-            <div class="relative flex-1">
+          <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 mb-4">
+            <div class="relative">
               <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
                 <svg class="w-5 h-5 text-text-muted" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
                 </svg>
               </div>
               <select
-                v-model="selectedCategory"
-                class="block w-full pl-10 pr-10 py-3 bg-[#F8F9FA] border border-border-color rounded-xl text-sm text-primary appearance-none focus:ring-2 focus:ring-accent focus:border-accent focus:bg-white transition-all outline-none cursor-pointer"
+                v-model="sortBy"
+                class="block w-full pl-10 pr-10 py-2.5 bg-[#F8F9FA] border border-border-color rounded-xl text-sm text-primary appearance-none focus:ring-2 focus:ring-accent focus:border-accent focus:bg-white transition-all outline-none cursor-pointer"
               >
-                <option value="">Semua Kategori</option>
-                <option value="elektronik">Elektronik</option>
-                <option value="fashion">Fashion</option>
-                <option value="kesehatan">Kesehatan & Kecantikan</option>
-                <option value="rumah">Rumah & Dapur</option>
-                <option value="otomotif">Otomotif</option>
+                <option value="default">Urutkan Default</option>
+                <option value="8">Penjualan Tertinggi</option>
+                <option value="5">Rating / Ulasan Tertinggi</option>
+                <option value="best">Terbaik / Top Performer</option>
               </select>
               <div class="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none">
                 <svg class="w-4 h-4 text-text-muted" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -62,20 +60,20 @@
               </div>
             </div>
 
-            <div class="relative flex-1">
+            <div class="relative">
               <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
                 <svg class="w-5 h-5 text-text-muted" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
                 </svg>
               </div>
               <select
-                v-model="selectedSegment"
-                class="block w-full pl-10 pr-10 py-3 bg-[#F8F9FA] border border-border-color rounded-xl text-sm text-primary appearance-none focus:ring-2 focus:ring-accent focus:border-accent focus:bg-white transition-all outline-none cursor-pointer"
+                v-model.number="productLimit"
+                class="block w-full pl-10 pr-10 py-2.5 bg-[#F8F9FA] border border-border-color rounded-xl text-sm text-primary appearance-none focus:ring-2 focus:ring-accent focus:border-accent focus:bg-white transition-all outline-none cursor-pointer"
               >
-                <option value="">Semua Segmen</option>
-                <option value="premium">Premium</option>
-                <option value="mid">Mid-Range</option>
-                <option value="budget">Budget</option>
+                <option :value="5">5 Produk</option>
+                <option :value="10">10 Produk</option>
+                <option :value="15">15 Produk</option>
+                <option :value="20">20 Produk</option>
               </select>
               <div class="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none">
                 <svg class="w-4 h-4 text-text-muted" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -84,24 +82,68 @@
               </div>
             </div>
 
-            <button
-              type="submit"
-              :disabled="!searchKeyword || isSearching"
-              class="bg-accent hover:bg-accent-hover text-white font-semibold py-3 px-8 rounded-xl transition-all flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed shadow-sm hover:shadow-md whitespace-nowrap"
-            >
-              <span v-if="!isSearching">Mulai Analisis</span>
-              <span v-else class="flex items-center gap-2">
-                <svg class="animate-spin w-5 h-5" fill="none" viewBox="0 0 24 24">
-                  <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                  <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            <div class="relative">
+              <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                <svg class="w-5 h-5 text-text-muted" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
                 </svg>
-                Menganalisis...
-              </span>
-              <svg v-if="!isSearching" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3" />
-              </svg>
-            </button>
+              </div>
+              <select
+                v-model.number="reviewLimit"
+                class="block w-full pl-10 pr-10 py-2.5 bg-[#F8F9FA] border border-border-color rounded-xl text-sm text-primary appearance-none focus:ring-2 focus:ring-accent focus:border-accent focus:bg-white transition-all outline-none cursor-pointer"
+              >
+                <option :value="5">5 Ulasan</option>
+                <option :value="10">10 Ulasan</option>
+                <option :value="20">20 Ulasan</option>
+                <option :value="30">30 Ulasan</option>
+                <option :value="40">40 Ulasan</option>
+              </select>
+              <div class="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none">
+                <svg class="w-4 h-4 text-text-muted" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                </svg>
+              </div>
+            </div>
+
+            <div class="relative">
+              <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                <svg class="w-5 h-5 text-text-muted" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
+                </svg>
+              </div>
+              <select
+                v-model="marketplace"
+                class="block w-full pl-10 pr-10 py-2.5 bg-[#F8F9FA] border border-border-color rounded-xl text-sm text-primary appearance-none focus:ring-2 focus:ring-accent focus:border-accent focus:bg-white transition-all outline-none cursor-pointer"
+              >
+                <option value="tokopedia">Tokopedia</option>
+                <option value="shopee">Shopee</option>
+                <option value="all">Semua Marketplace</option>
+              </select>
+              <div class="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none">
+                <svg class="w-4 h-4 text-text-muted" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                </svg>
+              </div>
+            </div>
           </div>
+
+          <button
+            type="submit"
+            :disabled="!searchKeyword || isSearching"
+            class="w-full bg-accent hover:bg-accent-hover text-white font-semibold py-3 px-8 rounded-xl transition-all flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed shadow-sm hover:shadow-md"
+          >
+            <span v-if="!isSearching">Mulai Analisis</span>
+            <span v-else class="flex items-center gap-2">
+              <svg class="animate-spin w-5 h-5" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+              </svg>
+              Menganalisis...
+            </span>
+            <svg v-if="!isSearching" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3" />
+            </svg>
+          </button>
         </form>
       </div>
 
@@ -140,8 +182,10 @@ const router = useRouter()
 const searchStore = useSearchStore()
 
 const searchKeyword = ref('')
-const selectedCategory = ref('')
-const selectedSegment = ref('')
+const sortBy = ref('default')
+const productLimit = ref(10)
+const reviewLimit = ref(10)
+const marketplace = ref('tokopedia')
 const isSearching = ref(false)
 
 const popularKeywords = [
@@ -161,8 +205,10 @@ const handleSearch = async () => {
   isSearching.value = true
   searchStore.setCurrentSearch({
     keyword: searchKeyword.value,
-    category: selectedCategory.value,
-    segment: selectedSegment.value
+    sort_by: sortBy.value,
+    product_limit: productLimit.value,
+    review_limit: reviewLimit.value,
+    marketplace: marketplace.value,
   })
   router.push('/loading')
 }

@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 import api from '../services/api'
 
 export const useSearchStore = defineStore('search', () => {
@@ -9,7 +9,8 @@ export const useSearchStore = defineStore('search', () => {
   const currentMetrics = ref(null)
   const currentChartData = ref([])
   const isLoading = ref(false)
-  const isSyncing = ref(false)
+  const syncCount = ref(0)
+  const isSyncing = computed(() => syncCount.value > 0)
   const error = ref(null)
   const scraperError = ref(null)
 
@@ -19,6 +20,8 @@ export const useSearchStore = defineStore('search', () => {
   const reviewSummary = ref(null)
   const lastSyncTime = ref(null)
   const isFallback = ref(false)
+  const isMerged = ref(false)
+  const mergedKeywords = ref([])
 
   async function fetchHistory() {
     try {
@@ -31,18 +34,20 @@ export const useSearchStore = defineStore('search', () => {
     }
   }
 
-  async function search(keyword, category = '', segment = '', limit = 10) {
+  async function search(keyword, sort_by = 'default', product_limit = 10, review_limit = 10, marketplace = 'tokopedia') {
     isLoading.value = true
     error.value = null
     try {
-      console.log('[Search] Searching:', keyword, 'limit:', limit)
-      const res = await api.post('/search', { keyword, category, segment, limit })
+      console.log('[Search] Searching:', keyword, 'sort_by:', sort_by, 'product_limit:', product_limit, 'review_limit:', review_limit, 'marketplace:', marketplace)
+      const res = await api.post('/search', { keyword, sort_by, product_limit, review_limit, marketplace })
       console.log('[Search] Response:', res.data)
       currentSearch.value = {
         id: res.data.search_id,
         keyword: res.data.keyword,
-        category: category || 'Semua Kategori',
-        segment: segment || 'Semua Segmen',
+        sort_by: sort_by,
+        product_limit: product_limit,
+        review_limit: review_limit,
+        marketplace: marketplace,
       }
       currentProducts.value = res.data.products
       currentMetrics.value = res.data.metrics
@@ -75,6 +80,7 @@ export const useSearchStore = defineStore('search', () => {
         keyword: res.data.search.keyword,
         category: res.data.search.category,
         segment: res.data.search.segment,
+        marketplace: res.data.search.marketplace,
       }
       currentProducts.value = res.data.products
       currentMetrics.value = {
@@ -119,11 +125,12 @@ export const useSearchStore = defineStore('search', () => {
     currentSearch.value = search
   }
 
-  async function syncSearch(searchId) {
-    isSyncing.value = true
+  async function syncSearch(searchId, marketplace = '') {
+    syncCount.value++
     try {
-      console.log('[Sync] Syncing search:', searchId)
-      const res = await api.post(`/search/${searchId}/sync`)
+      console.log('[Sync] Syncing search:', searchId, 'marketplace:', marketplace || 'default')
+      const body = marketplace ? { marketplace } : {}
+      const res = await api.post(`/search/${searchId}/sync`, body)
       console.log('[Sync] Response:', res.data)
       currentProducts.value = res.data.products
       currentMetrics.value = res.data.metrics
@@ -136,8 +143,41 @@ export const useSearchStore = defineStore('search', () => {
       console.error('[Sync] Error:', msg)
       throw e
     } finally {
-      isSyncing.value = false
+      syncCount.value--
     }
+  }
+
+  async function mergeSearches(searchIds) {
+    isLoading.value = true
+    error.value = null
+    try {
+      console.log('[Merge] Merging searches:', searchIds)
+      const res = await api.post('/merge', { search_ids: searchIds })
+      console.log('[Merge] Response:', res.data)
+      currentSearch.value = {
+        id: null,
+        keyword: res.data.keywords.join(' + '),
+      }
+      currentProducts.value = res.data.products
+      currentMetrics.value = res.data.metrics
+      currentChartData.value = res.data.chart_data
+      lastSyncTime.value = res.data.merged_at
+      isMerged.value = true
+      mergedKeywords.value = res.data.keywords
+      return res.data
+    } catch (e) {
+      const msg = e.response?.data?.detail || 'Gagal menggabungkan data.'
+      console.error('[Merge] Error:', msg)
+      error.value = msg
+      throw e
+    } finally {
+      isLoading.value = false
+    }
+  }
+
+  function clearMerge() {
+    isMerged.value = false
+    mergedKeywords.value = []
   }
 
   async function fetchReviewSummary(productId, limit = 10) {
@@ -167,18 +207,20 @@ export const useSearchStore = defineStore('search', () => {
     }
   }
 
-  async function scrapeKeyword(keyword, limit = 10) {
+  async function scrapeKeyword(keyword, sort_by = 'default', product_limit = 10, review_limit = 10, marketplace = 'tokopedia') {
     isLoading.value = true
     error.value = null
     try {
-      console.log('[Scrape] Crawling:', keyword, 'limit:', limit)
-      const res = await api.post('/search', { keyword, limit })
+      console.log('[Scrape] Crawling:', keyword, 'sort_by:', sort_by, 'product_limit:', product_limit, 'review_limit:', review_limit, 'marketplace:', marketplace)
+      const res = await api.post('/search', { keyword, sort_by, product_limit, review_limit, marketplace })
       console.log('[Scrape] Response:', res.data)
       currentSearch.value = {
         id: res.data.search_id,
         keyword: res.data.keyword,
-        category: 'Semua Kategori',
-        segment: 'Semua Segmen',
+        sort_by: sort_by,
+        product_limit: product_limit,
+        review_limit: review_limit,
+        marketplace: marketplace,
       }
       currentProducts.value = res.data.products
       currentMetrics.value = res.data.metrics
@@ -247,6 +289,8 @@ export const useSearchStore = defineStore('search', () => {
     reviewSummary,
     lastSyncTime,
     isFallback,
+    isMerged,
+    mergedKeywords,
     fetchHistory,
     search,
     openSearch,
@@ -255,6 +299,8 @@ export const useSearchStore = defineStore('search', () => {
     clearError,
     setCurrentSearch,
     syncSearch,
+    mergeSearches,
+    clearMerge,
     fetchReviewSummary,
     submitReport,
     scrapeKeyword,

@@ -33,9 +33,10 @@ class TokenResponse(BaseModel):
 
 class SearchRequest(BaseModel):
     keyword: str
-    category: str = ""
-    segment: str = ""
-    limit: int = 10
+    sort_by: str = "default"
+    product_limit: int = 10
+    review_limit: int = 10
+    marketplace: str = "tokopedia"
 
 
 class MetricsResponse(BaseModel):
@@ -43,11 +44,18 @@ class MetricsResponse(BaseModel):
     avg_price: float
     market_volume: str
     top_velocity: str
+    total_tokopedia: int = 0
+    total_shopee: int = 0
 
 
 class ChartDataPoint(BaseModel):
-    hour: str
-    transactions: int
+    hour: str = ""
+    date: str = ""
+    transactions: int = 0
+    reviews_delta: int = 0
+    estimated_sales: int = 0
+    source: str = ""
+    marketplace: str = ""
 
 
 class ProductResponse(BaseModel):
@@ -72,24 +80,45 @@ class ProductResponse(BaseModel):
     weight: str = ""
     variants: str = ""
     stock: int = 0
+    marketplace: str = "tokopedia"
 
     class Config:
         from_attributes = True
 
     @classmethod
     def from_product(cls, p):
+        shopee_url = p.shopee_url or ""
         shop_url = ""
-        if p.shopee_url:
-            parts = p.shopee_url.split("/")
-            if len(parts) >= 4:
-                shop_url = "/".join(parts[:3])
-        original_url = p.shopee_url or ""
+        product_url = shopee_url
+        original_url = shopee_url
+
+        if shopee_url:
+            if "-i." in shopee_url:
+                try:
+                    parts = shopee_url.split("-i.")
+                    if len(parts) > 1:
+                        ids = parts[1].split("?")[0].split(".")
+                        if len(ids) >= 1:
+                            shop_id = ids[0]
+                            shop_url = f"https://shopee.co.id/shop/{shop_id}"
+                except Exception:
+                    pass
+            elif "/product/" in shopee_url:
+                try:
+                    parts = shopee_url.split("/product/")
+                    if len(parts) > 1:
+                        ids = parts[1].split("?")[0].split("/")
+                        if len(ids) >= 1:
+                            shop_url = f"https://shopee.co.id/shop/{ids[0]}"
+                except Exception:
+                    pass
+
         return cls(
             id=p.id, name=p.name, price=p.price, sold_count=p.sold_count,
             rating=p.rating, review_count=p.review_count, shop_name=p.shop_name,
-            image_url=p.image_url, shopee_url=p.shopee_url, velocity=p.velocity,
+            image_url=p.image_url, shopee_url=shopee_url, velocity=p.velocity,
             title=p.name, sold=f"{p.sold_count} terjual",
-            shop_url=shop_url or p.shopee_url, product_url=p.shopee_url,
+            shop_url=shop_url, product_url=product_url,
             original_url=original_url,
             description=getattr(p, "description", "") or "",
             product_category=getattr(p, "product_category", "") or "",
@@ -97,6 +126,7 @@ class ProductResponse(BaseModel):
             weight=getattr(p, "weight", "") or "",
             variants=getattr(p, "variants", "") or "",
             stock=getattr(p, "stock", 0) or 0,
+            marketplace=getattr(p, "marketplace", "tokopedia") or "tokopedia",
         )
 
 
@@ -129,6 +159,8 @@ class SearchHistoryResponse(BaseModel):
     avg_rating: float = 0.0
     market_volume: str
     top_velocity: str
+    sort_by: str = "default"
+    marketplace: str = "tokopedia"
     created_at: datetime
 
     class Config:
@@ -148,6 +180,10 @@ class SearchApiResponse(BaseModel):
     metrics: MetricsResponse
     chart_data: list[ChartDataPoint]
     scraper_error: str | None = None
+
+
+class SyncRequest(BaseModel):
+    marketplace: str = ""
 
 
 class SyncResponse(BaseModel):
@@ -217,3 +253,16 @@ class AdminUserResponse(BaseModel):
     last_active_at: Optional[datetime] = None
     search_count: int
     created_at: Optional[datetime] = None
+
+
+class MergeRequest(BaseModel):
+    search_ids: list[int]
+
+
+class MergeResponse(BaseModel):
+    keywords: list[str]
+    products: list[ProductResponse]
+    metrics: MetricsResponse
+    chart_data: list[ChartDataPoint]
+    merged_at: str
+    marketplaces: list[str] = []

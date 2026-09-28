@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from database import SessionLocal
-from models import User, SearchHistory, Product, Review
+from models import User, SearchHistory, Product, Review, ProductSnapshot
 from scraper.adapter import scrape_search
 
 scheduler = BackgroundScheduler()
@@ -79,7 +79,20 @@ def auto_crawl_job():
                 total_keywords += 1
                 try:
                     print(f"[AutoCrawl]   Crawling '{search.keyword}'...")
-                    result = scrape_search(search.keyword, 10)
+
+                    existing_products = db.query(Product).filter(Product.search_id == search.id).all()
+                    for p in existing_products:
+                        db.add(ProductSnapshot(
+                            product_id=p.id,
+                            product_name=p.name,
+                            review_count=p.review_count or 0,
+                            sold_count=p.sold_count or 0,
+                            price=p.price or 0,
+                            rating=p.rating or 0,
+                        ))
+                    db.flush()
+
+                    result = scrape_search(search.keyword, 10, marketplace=search.marketplace or "tokopedia")
 
                     db.query(Review).filter(
                         Review.product_id.in_(
@@ -102,6 +115,7 @@ def auto_crawl_job():
                                 shopee_url=p["shopee_url"],
                                 velocity=p["velocity"],
                                 description=p.get("description", ""),
+                                marketplace=p.get("marketplace", search.marketplace or "tokopedia"),
                             )
                         )
 
