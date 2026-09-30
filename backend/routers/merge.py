@@ -2,10 +2,10 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from datetime import datetime, timezone
 from database import get_db
-from models import SearchHistory, Product, Review, User, ProductSnapshot
+from models import SearchHistory, Product, Review, User
 from schemas import MergeRequest, MergeResponse, ProductResponse, MetricsResponse, ChartDataPoint
 from routers.auth import require_auth
-from services.mock_scraper import generate_chart_data_from_snapshots, generate_chart_data_from_reviews, generate_chart_data, combine_chart_data
+from services.mock_scraper import generate_chart_data
 
 router = APIRouter(prefix="/api/merge", tags=["merge"])
 
@@ -73,38 +73,19 @@ def merge_searches(
 
     merged_products.sort(key=lambda p: p.sold_count or 0, reverse=True)
 
-    snapshots = db.query(ProductSnapshot).filter(
-        ProductSnapshot.product_id.in_([p.id for p in merged_products])
-    ).order_by(ProductSnapshot.scraped_at.asc()).all()
-    snapshot_data = [
-        {
-            "product_id": s.product_id,
-            "review_count": s.review_count or 0,
-            "sold_count": s.sold_count or 0,
-            "scraped_at": s.scraped_at.isoformat() if s.scraped_at else "",
-        }
-        for s in snapshots
-    ]
-    snapshot_chart = generate_chart_data_from_snapshots(snapshot_data)
-
-    all_reviews = []
-    for p in merged_products:
-        reviews = db.query(Review).filter(Review.product_id == p.id).all()
-        for r in reviews:
-            all_reviews.append({"created_at": r.created_at.isoformat() if r.created_at else ""})
     combined_keyword = " + ".join(keywords)
-    review_chart = generate_chart_data_from_reviews(all_reviews, combined_keyword)
 
-    if snapshot_chart or review_chart:
-        combined = combine_chart_data(snapshot_chart, review_chart)
-        chart_data = [ChartDataPoint(**d) for d in combined]
-    else:
-        products_for_chart = [
-            {"name": p.name, "price": p.price, "sold_count": p.sold_count, "rating": p.rating}
-            for p in merged_products
-        ]
-        chart_data_raw = generate_chart_data(combined_keyword, products_for_chart)
-        chart_data = [ChartDataPoint(**d) for d in chart_data_raw]
+    topo_products = [p for p in merged_products if (getattr(p, "marketplace", "tokopedia") or "tokopedia") == "tokopedia"]
+    shopee_products = [p for p in merged_products if getattr(p, "marketplace", "tokopedia") == "shopee"]
+
+    chart_data_raw = []
+    if topo_products:
+        topo_dicts = [{"name": p.name, "price": p.price, "sold_count": p.sold_count, "rating": p.rating, "review_count": p.review_count or 0} for p in topo_products]
+        chart_data_raw += generate_chart_data(combined_keyword, topo_dicts, marketplace="tokopedia")
+    if shopee_products:
+        shopee_dicts = [{"name": p.name, "price": p.price, "sold_count": p.sold_count, "rating": p.rating, "review_count": p.review_count or 0} for p in shopee_products]
+        chart_data_raw += generate_chart_data(combined_keyword, shopee_dicts, marketplace="shopee")
+    chart_data = [ChartDataPoint(**d) for d in chart_data_raw]
 
     synced_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
