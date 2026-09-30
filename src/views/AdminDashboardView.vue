@@ -470,7 +470,7 @@ const syncAll = async () => {
     for (const s of searches) {
       syncProgress.value = `${synced + 1}/${searches.length}`
       try {
-        await api.post(`/search/${s.id}/sync`)
+        await api.post(`/search/${s.id}/sync`, { marketplace: 'all' })
         synced++
       } catch (e) {
         console.error(`Sync failed for ${s.keyword}:`, e)

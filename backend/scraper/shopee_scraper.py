@@ -155,9 +155,7 @@ def _parse_product_url(url: str) -> tuple:
 
 def _step1_search(keyword: str, limit: int, sort_by: str) -> list:
     from apify_client import ApifyClient
-
-    token = _get_token()
-    client = ApifyClient(token)
+    from config import APIFY_TOKENS
 
     sort_map = {"default": "relevancy", "8": "sales", "5": "rating", "best": "relevancy"}
 
@@ -172,14 +170,31 @@ def _step1_search(keyword: str, limit: int, sort_by: str) -> list:
         "delay": 1,
     }
 
-    print(f"[ShopeeSearch] Searching: '{keyword}' (limit={limit})")
-    with ThreadPoolExecutor(max_workers=1) as executor:
-        future = executor.submit(client.actor(SEARCH_ACTOR).call, run_input=run_input)
-        run = future.result(timeout=APIFY_TIMEOUT_SECONDS)
+    max_retries = min(len(APIFY_TOKENS), 5)
+    last_error = None
 
-    items = list(client.dataset(run.default_dataset_id).iterate_items())
-    print(f"[ShopeeSearch] Got {len(items)} products")
-    return items[:limit]
+    for attempt in range(max_retries):
+        token = _get_token()
+        client = ApifyClient(token)
+        print(f"[ShopeeSearch] Searching: '{keyword}' (limit={limit}) attempt={attempt+1} token=...{token[-8:]}")
+        try:
+            with ThreadPoolExecutor(max_workers=1) as executor:
+                future = executor.submit(client.actor(SEARCH_ACTOR).call, run_input=run_input)
+                run = future.result(timeout=APIFY_TIMEOUT_SECONDS)
+
+            items = list(client.dataset(run.default_dataset_id).iterate_items())
+            print(f"[ShopeeSearch] Got {len(items)} products")
+            return items[:limit]
+        except Exception as e:
+            last_error = e
+            err_msg = str(e)
+            print(f"[ShopeeSearch] Attempt {attempt+1} failed: {err_msg[:80]}")
+            if "monthly" in err_msg.lower() or "limit" in err_msg.lower():
+                continue
+            raise
+
+    print(f"[ShopeeSearch] All {max_retries} tokens failed. Last error: {last_error}")
+    return []
 
 
 # ============================================================

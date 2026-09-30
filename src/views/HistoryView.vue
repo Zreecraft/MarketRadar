@@ -286,7 +286,7 @@ const merging = ref(false)
 const syncProgress = ref('')
 const syncResult = ref(null)
 const selectedIds = ref([])
-const syncMarketplace = ref('')
+const syncMarketplace = ref('all')
 
 const isAutoSyncEnabled = computed(() => {
   return searchStore.autoCrawlKeywords.some(kw => kw.auto_crawl)

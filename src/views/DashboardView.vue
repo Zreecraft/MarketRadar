@@ -346,7 +346,7 @@ let refreshInterval = null
 
 const currentKeyword = computed(() => searchStore.currentSearch?.keyword || '')
 const selectedTimeFilter = ref('24h')
-const syncMarketplace = ref('')
+const syncMarketplace = ref('all')
 const selectedSegment = ref('all')
 const selectedMarketplace = ref('all')
 const productSearch = ref('')

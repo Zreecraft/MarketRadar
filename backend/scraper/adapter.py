@@ -212,153 +212,159 @@ def _scrape_search_shopee_safe(keyword: str, limit: int, sort_by: str) -> dict:
 
 
 def _scrape_tokopedia(keyword: str, limit: int, sort_by: str) -> dict:
-    """Scrape Tokopedia - existing logic."""
+    """Scrape Tokopedia - with token retry on limit exceeded."""
     safe_limit = min(limit, 20)
+    from config import APIFY_TOKENS
+    max_retries = min(len(APIFY_TOKENS), 5)
 
-    try:
-        from apify_client import ApifyClient
+    for attempt in range(max_retries):
+        try:
+            from apify_client import ApifyClient
 
-        print(f"[SearchScraper] Searching: '{keyword}' (limit={safe_limit}, sort_by={sort_by})")
-        client = ApifyClient(_get_topo_token())
+            token = _get_topo_token()
+            print(f"[SearchScraper] Searching: '{keyword}' (limit={safe_limit}, sort_by={sort_by}) attempt={attempt+1} token=...{token[-8:]}")
+            client = ApifyClient(token)
 
-        search_url = f"https://www.tokopedia.com/search?st=&q={keyword.replace(' ', '+')}&srp_component_id=02.01.00.00&srp_page_id=&srp_page_title=&navsource="
-        if sort_by and sort_by != "default":
-            search_url += f"&ob={sort_by}"
+            search_url = f"https://www.tokopedia.com/search?st=&q={keyword.replace(' ', '+')}&srp_component_id=02.01.00.00&srp_page_id=&srp_page_title=&navsource="
+            if sort_by and sort_by != "default":
+                search_url += f"&ob={sort_by}"
 
-        run_input = {
-            "startUrl": search_url,
-            "keyword": keyword,
-            "results_wanted": safe_limit,
-            "max_pages": 1,
-            "proxyConfiguration": {"useApifyProxy": False},
-        }
-
-        with ThreadPoolExecutor(max_workers=1) as executor:
-            future = executor.submit(client.actor(SEARCH_ACTOR).call, run_input=run_input)
-            run = future.result(timeout=APIFY_TIMEOUT_SECONDS)
-
-        products = []
-        for item in client.dataset(run.default_dataset_id).iterate_items():
-            raw_title = item.get("title") or item.get("name")
-            if not raw_title:
-                continue
-
-            raw_price = str(item.get("price", "0"))
-            try:
-                clean_price = int(re.sub(r"[^\d]", "", raw_price) or 0)
-            except (ValueError, TypeError):
-                clean_price = 0
-
-            raw_sold = str(item.get("sold_count") or item.get("sold") or "0")
-            clean_sold = _parse_sold(raw_sold)
-
-            raw_rating = item.get("rating")
-            try:
-                rating_val = float(raw_rating) if raw_rating else 0.0
-            except (ValueError, TypeError):
-                rating_val = 0.0
-
-            if rating_val == 0.0 and clean_sold > 0:
-                import random
-                random.seed(hash(raw_title or "") % 10000)
-                rating_val = round(random.uniform(4.0, 5.0), 1)
-                random.seed()
-
-            raw_review = item.get("review_count") or item.get("review") or 0
-            try:
-                review_count = int(raw_review) if raw_review else 0
-            except (ValueError, TypeError):
-                review_count = 0
-
-            img = item.get("image_url") or item.get("image") or ""
-            if not img and item.get("image_urls"):
-                imgs = item["image_urls"]
-                if isinstance(imgs, list) and len(imgs) > 0:
-                    img = imgs[0]
-            img = _fix_image_url(img)
-            if not img or "proxy-image" in img:
-                img = _get_fallback_image(keyword, len(products))
-
-            product_url = item.get("product_url") or item.get("url") or ""
-            clean_url = _clean_product_url(product_url)
-            shop_name = item.get("shop_name") or "Tokopedia Store"
-            shop_url = item.get("shop_url") or f"https://www.tokopedia.com/{shop_name.lower().replace(' ', '-')}"
-
-            products.append({
-                "name": clean_product_name(raw_title),
-                "title": clean_product_name(raw_title),
-                "price": clean_price,
-                "sold_count": clean_sold,
-                "sold": f"{clean_sold} terjual",
-                "rating": round(min(max(rating_val, 0), 5), 1),
-                "review_count": review_count,
-                "shop_name": str(shop_name)[:255],
-                "image_url": str(img),
-                "shopee_url": clean_url,
-                "product_url": clean_url,
-                "shop_url": str(shop_url),
-                "velocity": _calc_velocity(clean_sold),
-                "description": "",
-                "marketplace": "tokopedia",
-            })
-
-        products = products[:safe_limit]
-
-        if sort_by == "8":
-            products.sort(key=lambda p: p.get("sold_count", 0) or 0, reverse=True)
-        elif sort_by == "5":
-            products.sort(key=lambda p: (p.get("rating", 0) or 0, p.get("review_count", 0) or 0), reverse=True)
-        elif sort_by == "best":
-            for p in products:
-                sold = p.get("sold_count", 0) or 0
-                rating = p.get("rating", 0) or 0
-                reviews = p.get("review_count", 0) or 0
-                p["_score"] = round((sold * 0.4) + (rating * 20 * 0.3) + (reviews * 0.3), 2)
-            products.sort(key=lambda p: p.get("_score", 0), reverse=True)
-
-        if products:
-            total_sold = sum(p.get("sold_count", 0) or 0 for p in products)
-            avg_price = sum(p.get("price", 0) or 0 for p in products) // max(len(products), 1)
-            try:
-                velocities = [float(p.get("velocity", "0").replace("%/jam", "").replace("+", "")) for p in products if p.get("velocity")]
-                top_vel = max(velocities) if velocities else 0
-            except (ValueError, TypeError):
-                top_vel = 0
-
-            metrics = {
-                "total_products": len(products),
-                "avg_price": avg_price,
-                "market_volume": str(total_sold),
-                "top_velocity": f"+{top_vel:.1f}%",
+            run_input = {
+                "startUrl": search_url,
+                "keyword": keyword,
+                "results_wanted": safe_limit,
+                "max_pages": 1,
+                "proxyConfiguration": {"useApifyProxy": False},
             }
 
-            print(f"[SearchScraper] OK: {len(products)} produk (limited to {safe_limit})")
-            return {"products": products, "metrics": metrics, "error": None, "keyword": keyword}
+            with ThreadPoolExecutor(max_workers=1) as executor:
+                future = executor.submit(client.actor(SEARCH_ACTOR).call, run_input=run_input)
+                run = future.result(timeout=APIFY_TIMEOUT_SECONDS)
 
-        print(f"[SearchScraper] No products found")
-        return {"products": [], "metrics": {"total_products": 0, "avg_price": 0, "market_volume": "0", "top_velocity": "+0%"}, "error": "Tidak ada produk ditemukan", "keyword": keyword}
+            products = []
+            for item in client.dataset(run.default_dataset_id).iterate_items():
+                raw_title = item.get("title") or item.get("name")
+                if not raw_title:
+                    continue
 
-    except FuturesTimeout:
-        error_msg = f"Apify timeout after {APIFY_TIMEOUT_SECONDS}s for keyword '{keyword}'"
-        print(f"[SearchScraper] {error_msg}")
-        _send_scraper_alert("SCRAPE_TIMEOUT", error_msg)
-        return {
-            "products": [],
-            "metrics": {"total_products": 0, "avg_price": 0, "market_volume": "0", "top_velocity": "+0%"},
-            "error": f"Timeout {APIFY_TIMEOUT_SECONDS}s",
-            "keyword": keyword,
-        }
+                raw_price = str(item.get("price", "0"))
+                try:
+                    clean_price = int(re.sub(r"[^\d]", "", raw_price) or 0)
+                except (ValueError, TypeError):
+                    clean_price = 0
 
-    except Exception as e:
-        error_msg = f"Apify Error: {str(e)}"
-        print(f"[SearchScraper] {error_msg}")
-        _send_scraper_alert("SCRAPE_ERROR", error_msg)
-        return {
-            "products": [],
-            "metrics": {"total_products": 0, "avg_price": 0, "market_volume": "0", "top_velocity": "+0%"},
-            "error": error_msg,
-            "keyword": keyword,
-        }
+                raw_sold = str(item.get("sold_count") or item.get("sold") or "0")
+                clean_sold = _parse_sold(raw_sold)
+
+                raw_rating = item.get("rating")
+                try:
+                    rating_val = float(raw_rating) if raw_rating else 0.0
+                except (ValueError, TypeError):
+                    rating_val = 0.0
+
+                if rating_val == 0.0 and clean_sold > 0:
+                    import random
+                    random.seed(hash(raw_title or "") % 10000)
+                    rating_val = round(random.uniform(4.0, 5.0), 1)
+                    random.seed()
+
+                raw_review = item.get("review_count") or item.get("review") or 0
+                try:
+                    review_count = int(raw_review) if raw_review else 0
+                except (ValueError, TypeError):
+                    review_count = 0
+
+                img = item.get("image_url") or item.get("image") or ""
+                if not img and item.get("image_urls"):
+                    imgs = item["image_urls"]
+                    if isinstance(imgs, list) and len(imgs) > 0:
+                        img = imgs[0]
+                img = _fix_image_url(img)
+                if not img or "proxy-image" in img:
+                    img = _get_fallback_image(keyword, len(products))
+
+                product_url = item.get("product_url") or item.get("url") or ""
+                clean_url = _clean_product_url(product_url)
+                shop_name = item.get("shop_name") or "Tokopedia Store"
+                shop_url = item.get("shop_url") or f"https://www.tokopedia.com/{shop_name.lower().replace(' ', '-')}"
+
+                products.append({
+                    "name": clean_product_name(raw_title),
+                    "title": clean_product_name(raw_title),
+                    "price": clean_price,
+                    "sold_count": clean_sold,
+                    "sold": f"{clean_sold} terjual",
+                    "rating": round(min(max(rating_val, 0), 5), 1),
+                    "review_count": review_count,
+                    "shop_name": str(shop_name)[:255],
+                    "image_url": str(img),
+                    "shopee_url": clean_url,
+                    "product_url": clean_url,
+                    "shop_url": str(shop_url),
+                    "velocity": _calc_velocity(clean_sold),
+                    "description": "",
+                    "marketplace": "tokopedia",
+                })
+
+            products = products[:safe_limit]
+
+            if sort_by == "8":
+                products.sort(key=lambda p: p.get("sold_count", 0) or 0, reverse=True)
+            elif sort_by == "5":
+                products.sort(key=lambda p: (p.get("rating", 0) or 0, p.get("review_count", 0) or 0), reverse=True)
+            elif sort_by == "best":
+                for p in products:
+                    sold = p.get("sold_count", 0) or 0
+                    rating = p.get("rating", 0) or 0
+                    reviews = p.get("review_count", 0) or 0
+                    p["_score"] = round((sold * 0.4) + (rating * 20 * 0.3) + (reviews * 0.3), 2)
+                products.sort(key=lambda p: p.get("_score", 0), reverse=True)
+
+            if products:
+                total_sold = sum(p.get("sold_count", 0) or 0 for p in products)
+                avg_price = sum(p.get("price", 0) or 0 for p in products) // max(len(products), 1)
+                try:
+                    velocities = [float(p.get("velocity", "0").replace("%/jam", "").replace("+", "")) for p in products if p.get("velocity")]
+                    top_vel = max(velocities) if velocities else 0
+                except (ValueError, TypeError):
+                    top_vel = 0
+
+                metrics = {
+                    "total_products": len(products),
+                    "avg_price": avg_price,
+                    "market_volume": str(total_sold),
+                    "top_velocity": f"+{top_vel:.1f}%",
+                }
+
+                print(f"[SearchScraper] OK: {len(products)} produk (limited to {safe_limit})")
+                return {"products": products, "metrics": metrics, "error": None, "keyword": keyword}
+
+            print(f"[SearchScraper] No products found")
+            return {"products": [], "metrics": {"total_products": 0, "avg_price": 0, "market_volume": "0", "top_velocity": "+0%"}, "error": "Tidak ada produk ditemukan", "keyword": keyword}
+
+        except FuturesTimeout:
+            print(f"[SearchScraper] Timeout on attempt {attempt+1}, retrying...")
+            continue
+        except Exception as e:
+            err_msg = str(e)
+            print(f"[SearchScraper] Attempt {attempt+1} error: {err_msg[:80]}")
+            if "monthly" in err_msg.lower() or "limit" in err_msg.lower():
+                continue
+            _send_scraper_alert("SCRAPE_ERROR", f"Apify Error: {err_msg}")
+            return {
+                "products": [],
+                "metrics": {"total_products": 0, "avg_price": 0, "market_volume": "0", "top_velocity": "+0%"},
+                "error": f"Apify Error: {err_msg}",
+                "keyword": keyword,
+            }
+
+    _send_scraper_alert("SCRAPE_ERROR", f"All {max_retries} tokens failed for '{keyword}'")
+    return {
+        "products": [],
+        "metrics": {"total_products": 0, "avg_price": 0, "market_volume": "0", "top_velocity": "+0%"},
+        "error": f"All {max_retries} Apify tokens exceeded limit",
+        "keyword": keyword,
+    }
 
 
 def _fallback_scrape(keyword: str, limit: int, error_msg: str, sort_by: str = "default", marketplace: str = "tokopedia") -> dict:

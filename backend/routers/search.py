@@ -140,8 +140,8 @@ async def search_products(
         db.commit()
 
     safe_product_limit = min(data.product_limit, 20)
-    safe_review_limit = min(data.review_limit, 10) if marketplace == "all" else min(data.review_limit, 40)
     marketplace = data.marketplace or "tokopedia"
+    safe_review_limit = min(data.review_limit, 10) if marketplace == "all" else min(data.review_limit, 40)
     print(f"[Search] Scraping: {data.keyword} (product_limit={safe_product_limit}, sort_by={data.sort_by}, marketplace={marketplace})")
     try:
         result = await asyncio.wait_for(
@@ -355,20 +355,24 @@ async def sync_search(
                 marketplace=product_marketplace,
             ))
 
-    for p in existing_products:
-        if p.shopee_url and p.shopee_url not in scraped_urls:
-            db.query(Review).filter(Review.product_id == p.id).delete()
-            db.delete(p)
+    if result["products"]:
+        for p in existing_products:
+            if p.shopee_url and p.shopee_url not in scraped_urls:
+                db.query(Review).filter(Review.product_id == p.id).delete()
+                db.delete(p)
+    else:
+        print(f"[Sync] Scrape returned 0 products, keeping {len(existing_products)} existing products")
 
     db.commit()
 
     search_record = db.query(SearchHistory).filter(SearchHistory.id == existing.id).first()
     products_after = db.query(Product).filter(Product.search_id == existing.id).all()
     search_record.product_count = len(products_after)
-    search_record.total_products = result["metrics"]["total_products"]
-    search_record.avg_price = result["metrics"]["avg_price"]
-    search_record.market_volume = result["metrics"]["market_volume"]
-    search_record.top_velocity = result["metrics"]["top_velocity"]
+    if result["products"]:
+        search_record.total_products = result["metrics"]["total_products"]
+        search_record.avg_price = result["metrics"]["avg_price"]
+        search_record.market_volume = result["metrics"]["market_volume"]
+        search_record.top_velocity = result["metrics"]["top_velocity"]
     db.commit()
 
     if marketplace == "tokopedia":
