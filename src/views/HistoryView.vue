@@ -262,7 +262,7 @@
       </div>
     </main>
 
-    <footer class="py-6 text-center text-xs text-text-muted border-t border-border-light bg-bg-card">
+    <footer class="pt-6 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] text-center text-xs text-text-muted border-t border-border-light bg-bg-card">
       <p>&copy; 2024 MarketRadar. All rights reserved.</p>
     </footer>
   </div>

@@ -8,6 +8,14 @@ body {
   font-family: 'Inter', system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  /* Mobile: cegah pull-to-refresh "menimpa" navigasi & hilangkan highlight biru saat tap */
+  overscroll-behavior-y: contain;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Safe area: beri jarak atas untuk notch/dynamic island (viewport-fit=cover) */
+header {
+  padding-top: env(safe-area-inset-top, 0px);
 }
 
 ::-webkit-scrollbar {

@@ -114,7 +114,7 @@
             <span class="text-xs text-accent font-medium">Data Real</span>
           </div>
         </div>
-        <div class="h-72 bg-gradient-to-b from-accent/5 to-transparent rounded-xl p-2">
+        <div class="w-full h-64 sm:h-72 bg-gradient-to-b from-accent/5 to-transparent rounded-xl p-2">
           <canvas v-if="hasChartData" ref="chartCanvas"></canvas>
           <div v-else class="h-full flex flex-col items-center justify-center text-center">
             <svg class="w-12 h-12 text-text-muted mb-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" /></svg>
@@ -136,7 +136,7 @@
           <p class="text-sm text-text-secondary">Harga, rating, dan performa kompetitor terdekat.</p>
         </div>
         <div class="overflow-x-auto">
-          <table class="w-full">
+          <table class="hidden md:table w-full">
             <thead class="bg-[#F8F9FA]">
               <tr>
                 <th class="text-left text-xs font-semibold text-text-secondary uppercase tracking-wider px-6 py-4">Produk</th>
@@ -179,12 +179,42 @@
             </tbody>
           </table>
         </div>
+
+        <!-- Mobile: kartu pesaing (HP) - tanpa scroll horizontal -->
+        <div class="md:hidden divide-y divide-border-light">
+          <div v-for="c in paginatedCompetitors" :key="'m-' + c.id" class="p-4">
+            <div class="flex items-center gap-3">
+              <div class="w-10 h-10 bg-gray-100 rounded-lg overflow-hidden flex-shrink-0">
+                <img v-if="c.image_url" :src="proxyImageUrl(c.image_url)" :alt="c.name" referrerpolicy="no-referrer" class="w-full h-full object-cover" @error="(e) => e.target.style.display='none'" />
+              </div>
+              <div class="flex-1 min-w-0">
+                <p class="text-sm font-medium text-primary truncate" :title="c.name">{{ c.name }}</p>
+                <p class="text-xs text-text-muted truncate">{{ c.shop_name }}</p>
+              </div>
+              <span class="text-sm font-bold text-accent whitespace-nowrap">Rp {{ c.price.toLocaleString('id-ID') }}</span>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2 mt-3">
+              <div class="flex items-center gap-1 text-xs text-text-secondary">
+                <svg class="w-3.5 h-3.5 text-amber-400 fill-current" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" /></svg>
+                <span class="mr-2">{{ c.rating }} ({{ c.review_count || 0 }} ulasan)</span>
+                <span>Terjual {{ c.sold_count.toLocaleString('id-ID') }}</span>
+              </div>
+              <router-link
+                :to="'/products/' + c.id"
+                class="inline-flex items-center min-h-10 px-4 py-1.5 text-sm font-semibold text-accent bg-accent-lighter hover:bg-accent/20 rounded-lg transition-colors"
+              >
+                Lihat Detail
+              </router-link>
+            </div>
+          </div>
+        </div>
+
         <div v-if="totalCompetitorPages > 1" class="px-6 py-4 border-t border-border-light flex items-center justify-between">
           <p class="text-sm text-text-secondary">Pesaing {{ competitorPage * 10 + 1 }}-{{ Math.min((competitorPage + 1) * 10, allCompetitors.length) }} dari {{ allCompetitors.length }}</p>
           <div class="flex items-center gap-2">
-            <button @click="competitorPage--" :disabled="competitorPage === 0" class="px-3 py-1.5 text-sm text-text-secondary hover:bg-gray-100 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed">Sebelumnya</button>
-            <button v-for="p in totalCompetitorPages" :key="p" @click="competitorPage = p - 1" class="px-3 py-1.5 text-sm rounded-lg transition-colors" :class="competitorPage === p - 1 ? 'bg-accent text-white' : 'text-text-secondary hover:bg-gray-100'">{{ p }}</button>
-            <button @click="competitorPage++" :disabled="competitorPage >= totalCompetitorPages - 1" class="px-3 py-1.5 text-sm text-text-secondary hover:bg-gray-100 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed">Selanjutnya</button>
+            <button @click="competitorPage--" :disabled="competitorPage === 0" class="min-h-10 px-3 py-1.5 text-sm text-text-secondary hover:bg-gray-100 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed">Sebelumnya</button>
+            <button v-for="p in totalCompetitorPages" :key="p" @click="competitorPage = p - 1" class="min-h-10 px-3 py-1.5 text-sm rounded-lg transition-colors" :class="competitorPage === p - 1 ? 'bg-accent text-white' : 'text-text-secondary hover:bg-gray-100'">{{ p }}</button>
+            <button @click="competitorPage++" :disabled="competitorPage >= totalCompetitorPages - 1" class="min-h-10 px-3 py-1.5 text-sm text-text-secondary hover:bg-gray-100 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed">Selanjutnya</button>
           </div>
         </div>
       </div>
@@ -265,7 +295,7 @@
       </template>
     </main>
 
-    <footer class="py-6 text-center text-xs text-text-muted border-t border-border-light bg-bg-card">
+    <footer class="pt-6 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] text-center text-xs text-text-muted border-t border-border-light bg-bg-card">
       <p>&copy; 2024 MarketRadar. All rights reserved.</p>
     </footer>
   </div>

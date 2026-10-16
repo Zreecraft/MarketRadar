@@ -199,7 +199,7 @@
               </div>
             </div>
             <div class="overflow-x-auto">
-              <table class="w-full">
+              <table class="hidden md:table w-full">
                 <thead class="bg-[#F8F9FA]">
                   <tr>
                     <th class="text-left text-xs font-semibold text-text-secondary uppercase tracking-wider px-6 py-4">User</th>
@@ -241,6 +241,30 @@
                   </tr>
                 </tbody>
               </table>
+            </div>
+
+            <!-- Mobile: kartu user (HP) - tanpa scroll horizontal -->
+            <div class="md:hidden divide-y divide-border-light">
+              <div v-for="u in users" :key="'m-' + u.id" class="p-4 flex items-center gap-3">
+                <div class="w-10 h-10 rounded-full flex items-center justify-center text-white text-sm font-bold flex-shrink-0"
+                  :class="u.role === 'admin' ? 'bg-accent' : 'bg-primary'">
+                  {{ u.name.charAt(0).toUpperCase() }}
+                </div>
+                <div class="flex-1 min-w-0">
+                  <div class="flex items-center gap-2">
+                    <p class="text-sm font-medium text-primary truncate">{{ u.name }}</p>
+                    <span class="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase flex-shrink-0"
+                      :class="u.role === 'admin' ? 'bg-accent-lighter text-accent' : 'bg-gray-100 text-gray-500'">
+                      {{ u.role }}
+                    </span>
+                  </div>
+                  <p class="text-xs text-text-muted truncate">{{ u.email }}</p>
+                </div>
+                <div class="text-right flex-shrink-0">
+                  <p class="text-sm font-semibold text-primary">{{ u.search_count }} pencarian</p>
+                  <p class="text-[10px] text-text-muted">{{ formatRelative(u.last_active_at) }}</p>
+                </div>
+              </div>
             </div>
           </div>
         </template>

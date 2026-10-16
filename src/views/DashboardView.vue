@@ -166,7 +166,7 @@
           </select>
         </div>
 
-        <div class="h-72 bg-gradient-to-b from-accent/5 to-transparent rounded-xl p-2">
+        <div class="w-full h-64 sm:h-72 bg-gradient-to-b from-accent/5 to-transparent rounded-xl p-2">
           <canvas ref="chartCanvas"></canvas>
         </div>
       </div>
@@ -176,14 +176,14 @@
         <!-- Chart Perbandingan Harga -->
         <div class="bg-bg-card rounded-xl border border-border-light p-6">
           <h3 class="text-sm font-bold text-primary mb-4">Perbandingan Harga Rata-rata</h3>
-          <div class="h-48">
+          <div class="w-full h-44 sm:h-48">
             <canvas ref="priceCompareCanvas"></canvas>
           </div>
         </div>
         <!-- Chart Perbandingan Volume -->
         <div class="bg-bg-card rounded-xl border border-border-light p-6">
           <h3 class="text-sm font-bold text-primary mb-4">Perbandingan Total Penjualan</h3>
-          <div class="h-48">
+          <div class="w-full h-44 sm:h-48">
             <canvas ref="volumeCompareCanvas"></canvas>
           </div>
         </div>
@@ -191,38 +191,38 @@
 
       <div class="bg-bg-card rounded-xl border border-border-light overflow-hidden">
         <div class="p-6 border-b border-border-light">
-          <div class="flex items-center justify-between">
+          <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 class="text-lg font-bold text-primary">Direktori Produk Unggulan</h2>
               <p class="text-sm text-text-secondary">Produk dengan performa dan likuiditas tertinggi.</p>
             </div>
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
               <div class="flex bg-[#F8F9FA] border border-border-color rounded-lg overflow-hidden">
                 <button
                   @click="selectedMarketplace = 'all'"
                   :class="selectedMarketplace === 'all' ? 'bg-gray-800 text-white' : 'bg-transparent text-text-secondary hover:bg-gray-200'"
-                  class="px-3 py-1.5 text-xs font-medium transition-all"
+                  class="min-h-10 px-3 py-1.5 text-xs font-medium transition-all"
                 >
                   Semua ({{ marketplaceCounts.total }})
                 </button>
                 <button
                   @click="selectedMarketplace = 'tokopedia'"
                   :class="selectedMarketplace === 'tokopedia' ? 'bg-teal-600 text-white' : 'bg-transparent text-teal-700 hover:bg-teal-50'"
-                  class="px-3 py-1.5 text-xs font-medium transition-all border-l border-border-color"
+                  class="min-h-10 px-3 py-1.5 text-xs font-medium transition-all border-l border-border-color"
                 >
                   Tokopedia ({{ marketplaceCounts.tokopedia }})
                 </button>
                 <button
                   @click="selectedMarketplace = 'shopee'"
                   :class="selectedMarketplace === 'shopee' ? 'bg-orange-600 text-white' : 'bg-transparent text-orange-700 hover:bg-orange-50'"
-                  class="px-3 py-1.5 text-xs font-medium transition-all border-l border-border-color"
+                  class="min-h-10 px-3 py-1.5 text-xs font-medium transition-all border-l border-border-color"
                 >
                   Shopee ({{ marketplaceCounts.shopee }})
                 </button>
               </div>
               <select
                 v-model="selectedSegment"
-                class="px-3 py-1.5 bg-[#F8F9FA] border border-border-color rounded-lg text-xs text-primary focus:ring-2 focus:ring-accent outline-none cursor-pointer"
+                class="min-h-10 px-3 py-1.5 bg-[#F8F9FA] border border-border-color rounded-lg text-xs text-primary focus:ring-2 focus:ring-accent outline-none cursor-pointer"
               >
                 <option value="all">Semua Segmen</option>
                 <option value="premium">Premium (&gt; 500rb)</option>
@@ -233,7 +233,7 @@
           </div>
         </div>
         <div class="overflow-x-auto">
-          <table v-if="products.length > 0" class="w-full">
+          <table v-if="products.length > 0" class="hidden md:table w-full">
             <thead class="bg-[#F8F9FA]">
               <tr>
                 <th class="text-left text-xs font-semibold text-text-secondary uppercase tracking-wider px-6 py-4">Foto</th>
@@ -290,6 +290,45 @@
               </tr>
             </tbody>
           </table>
+
+          <!-- Mobile: kartu produk (HP) - tanpa scroll horizontal -->
+          <div v-if="products.length > 0" class="md:hidden divide-y divide-border-light">
+            <div v-for="product in paginatedProducts" :key="'m-' + product.id" class="p-4 flex gap-3">
+              <div class="w-16 h-16 bg-gray-100 rounded-lg overflow-hidden flex-shrink-0">
+                <img
+                  :src="product.image_url"
+                  :alt="product.title || product.name"
+                  referrerpolicy="no-referrer"
+                  class="w-full h-full object-cover"
+                  @error="(e) => { e.target.onerror = null; e.target.src = 'https://images.unsplash.com/photo-1609592807967-0af6d77e48b1?w=200&q=80'; }"
+                />
+              </div>
+              <div class="flex-1 min-w-0">
+                <p class="text-sm font-medium text-primary line-clamp-2">{{ product.title || product.name }}</p>
+                <p class="text-xs text-text-muted mt-0.5 truncate">{{ product.shop_name }}</p>
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2">
+                  <span class="text-sm font-bold text-accent">{{ product.price }}</span>
+                  <span class="text-xs text-text-secondary">{{ product.sold }}</span>
+                  <span class="inline-flex items-center gap-1 text-xs text-text-secondary">
+                    <svg class="w-3.5 h-3.5 text-amber-400 fill-current" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" /></svg>
+                    {{ product.rating_raw }} ({{ product.review_count || 0 }} ulasan)
+                  </span>
+                  <span v-if="product.marketplace === 'shopee'" class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-orange-50 text-orange-700 border border-orange-200">Shopee</span>
+                  <span v-else-if="product.marketplace === 'tokopedia'" class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-teal-50 text-teal-700 border border-teal-200">Tokopedia</span>
+                </div>
+                <router-link
+                  :to="'/products/' + product.id"
+                  class="mt-2.5 flex items-center justify-center gap-1.5 w-full min-h-10 px-4 py-2.5 bg-accent hover:bg-accent-hover text-white text-sm font-semibold rounded-lg transition-all"
+                >
+                  Lihat Detail
+                  <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+                  </svg>
+                </router-link>
+              </div>
+            </div>
+          </div>
+
           <!-- No Products Notice -->
           <div v-if="products.length === 0" class="p-12 text-center">
             <div class="w-16 h-16 mx-auto mb-4 bg-red-50 rounded-full flex items-center justify-center">
@@ -311,16 +350,16 @@
         <div v-if="products.length > 0" class="px-6 py-4 border-t border-border-light flex items-center justify-between">
           <p class="text-sm text-text-secondary">Menampilkan {{ Math.min(productPage * 10 + 1, products.length) }}-{{ Math.min((productPage + 1) * 10, products.length) }} dari {{ products.length }} produk{{ selectedSegment !== 'all' ? ' (filtered)' : '' }}</p>
           <div v-if="totalProductPages > 1" class="flex items-center gap-2">
-            <button @click="productPage--" :disabled="productPage === 0" class="px-3 py-1.5 text-sm text-text-secondary hover:bg-gray-100 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed">Sebelumnya</button>
-            <button v-for="p in totalProductPages" :key="p" @click="productPage = p - 1" class="px-3 py-1.5 text-sm rounded-lg transition-colors" :class="productPage === p - 1 ? 'bg-accent text-white' : 'text-text-secondary hover:bg-gray-100'">{{ p }}</button>
-            <button @click="productPage++" :disabled="productPage >= totalProductPages - 1" class="px-3 py-1.5 text-sm text-text-secondary hover:bg-gray-100 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed">Selanjutnya</button>
+            <button @click="productPage--" :disabled="productPage === 0" class="min-h-10 px-3 py-1.5 text-sm text-text-secondary hover:bg-gray-100 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed">Sebelumnya</button>
+            <button v-for="p in totalProductPages" :key="p" @click="productPage = p - 1" class="min-h-10 px-3 py-1.5 text-sm rounded-lg transition-colors" :class="productPage === p - 1 ? 'bg-accent text-white' : 'text-text-secondary hover:bg-gray-100'">{{ p }}</button>
+            <button @click="productPage++" :disabled="productPage >= totalProductPages - 1" class="min-h-10 px-3 py-1.5 text-sm text-text-secondary hover:bg-gray-100 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed">Selanjutnya</button>
           </div>
         </div>
       </div>
       </template>
     </main>
 
-    <footer class="py-6 text-center text-xs text-text-muted border-t border-border-light bg-bg-card">
+    <footer class="pt-6 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] text-center text-xs text-text-muted border-t border-border-light bg-bg-card">
       <p>&copy; 2024 MarketRadar. All rights reserved.</p>
     </footer>
   </div>
