@@ -28,3 +28,8 @@ dist-ssr
 *.db
 __pycache__/
 backups/
+
+# Experimental Lab (artefak eksperimen scraper native)
+backend/experimental_lab/.venv_lab/
+backend/experimental_lab/raw_samples/
+backend/experimental_lab/results/

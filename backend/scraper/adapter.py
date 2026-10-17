@@ -1,41 +1,22 @@
 ﻿"""
-Scraper Adapter - 2 Actor Apify untuk MarketRadar
-1. Search Scraper (shahidirfan/Tokopedia-Search-Scraper) - search results
-2. Review Scraper (shahidirfan/Tokopedia-Reviews-Scraper) - on-demand reviews
+Scraper Adapter untuk MarketRadar.
+
+- TOKOPEDIA: NATIVE GraphQL (gql.tokopedia.com) via curl_cffi -> 0% Apify.
+  Lihat scraper/tokopedia_native.py. HANYA data asli: gagal -> kosong + error
+  jujur (TIDAK PERNAH fallback ke mock/palsu).
+- SHOPEE: hybrid Apify (actor search + detail + reviews) -> scraper/shopee_scraper.py.
+  (Native Shopee diblokir IP-reputation Shopee - lihat experimental_lab/README.md.)
 
 product_url digunakan sebagai Primary Key untuk menghubungkan data antar scraper.
 
 Hardening:
 - Hard limit backend: min(user_limit, 20) untuk search, min(limit, 40) untuk review
-- Timeout 30 detik pada eksekusi Apify Client call
 - Image URL cleanup (// -> https://)
-- Fallback otomatis ke mock data jika scraping gagal
-- Auto alert ke Telegram pada error
+- Tokopedia: HANYA data asli - gagal -> error (tanpa mock/palsu)
+- Auto alert ke Telegram pada error (Shopee)
 """
-import os
 import re
-import time
-from datetime import datetime, timezone, timedelta
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout
-from services.mock_scraper import dynamic_scrape, _calc_velocity
-
-SEARCH_ACTOR = "qQffz2jfaf98kLf6k"
-REVIEW_ACTOR = "xEjq9meAezEptW9Ox"
-
-APIFY_TIMEOUT_SECONDS = 60
-
-_topo_token_index = 0
-
-
-def _get_topo_token():
-    global _topo_token_index
-    from config import APIFY_TOKENS
-    if not APIFY_TOKENS:
-        raise RuntimeError("No Apify tokens configured")
-    token = APIFY_TOKENS[_topo_token_index % len(APIFY_TOKENS)]
-    _topo_token_index += 1
-    print(f"[TokenRot] Using token: ...{token[-8:]} (index={_topo_token_index})")
-    return token
+from datetime import datetime, timezone
 
 
 def _clean_product_url(url: str) -> str:
@@ -212,288 +193,35 @@ def _scrape_search_shopee_safe(keyword: str, limit: int, sort_by: str) -> dict:
 
 
 def _scrape_tokopedia(keyword: str, limit: int, sort_by: str) -> dict:
-    """Scrape Tokopedia - with token retry on limit exceeded."""
-    safe_limit = min(limit, 20)
-    from config import APIFY_TOKENS
-    max_retries = min(len(APIFY_TOKENS), 5)
-
-    for attempt in range(max_retries):
-        try:
-            from apify_client import ApifyClient
-
-            token = _get_topo_token()
-            print(f"[SearchScraper] Searching: '{keyword}' (limit={safe_limit}, sort_by={sort_by}) attempt={attempt+1} token=...{token[-8:]}")
-            client = ApifyClient(token)
-
-            search_url = f"https://www.tokopedia.com/search?st=&q={keyword.replace(' ', '+')}&srp_component_id=02.01.00.00&srp_page_id=&srp_page_title=&navsource="
-            if sort_by and sort_by != "default":
-                search_url += f"&ob={sort_by}"
-
-            run_input = {
-                "startUrl": search_url,
-                "keyword": keyword,
-                "results_wanted": safe_limit,
-                "max_pages": 1,
-                "proxyConfiguration": {"useApifyProxy": False},
-            }
-
-            with ThreadPoolExecutor(max_workers=1) as executor:
-                future = executor.submit(client.actor(SEARCH_ACTOR).call, run_input=run_input)
-                run = future.result(timeout=APIFY_TIMEOUT_SECONDS)
-
-            products = []
-            for item in client.dataset(run.default_dataset_id).iterate_items():
-                raw_title = item.get("title") or item.get("name")
-                if not raw_title:
-                    continue
-
-                raw_price = str(item.get("price", "0"))
-                try:
-                    clean_price = int(re.sub(r"[^\d]", "", raw_price) or 0)
-                except (ValueError, TypeError):
-                    clean_price = 0
-
-                raw_sold = str(item.get("sold_count") or item.get("sold") or "0")
-                clean_sold = _parse_sold(raw_sold)
-
-                raw_rating = item.get("rating")
-                try:
-                    rating_val = float(raw_rating) if raw_rating else 0.0
-                except (ValueError, TypeError):
-                    rating_val = 0.0
-
-                if rating_val == 0.0 and clean_sold > 0:
-                    import random
-                    random.seed(hash(raw_title or "") % 10000)
-                    rating_val = round(random.uniform(4.0, 5.0), 1)
-                    random.seed()
-
-                raw_review = item.get("review_count") or item.get("review") or 0
-                try:
-                    review_count = int(raw_review) if raw_review else 0
-                except (ValueError, TypeError):
-                    review_count = 0
-
-                img = item.get("image_url") or item.get("image") or ""
-                if not img and item.get("image_urls"):
-                    imgs = item["image_urls"]
-                    if isinstance(imgs, list) and len(imgs) > 0:
-                        img = imgs[0]
-                img = _fix_image_url(img)
-                if not img or "proxy-image" in img:
-                    img = _get_fallback_image(keyword, len(products))
-
-                product_url = item.get("product_url") or item.get("url") or ""
-                clean_url = _clean_product_url(product_url)
-                shop_name = item.get("shop_name") or "Tokopedia Store"
-                shop_url = item.get("shop_url") or f"https://www.tokopedia.com/{shop_name.lower().replace(' ', '-')}"
-
-                products.append({
-                    "name": clean_product_name(raw_title),
-                    "title": clean_product_name(raw_title),
-                    "price": clean_price,
-                    "sold_count": clean_sold,
-                    "sold": f"{clean_sold} terjual",
-                    "rating": round(min(max(rating_val, 0), 5), 1),
-                    "review_count": review_count,
-                    "shop_name": str(shop_name)[:255],
-                    "image_url": str(img),
-                    "shopee_url": clean_url,
-                    "product_url": clean_url,
-                    "shop_url": str(shop_url),
-                    "velocity": _calc_velocity(clean_sold),
-                    "description": "",
-                    "marketplace": "tokopedia",
-                })
-
-            products = products[:safe_limit]
-
-            if sort_by == "8":
-                products.sort(key=lambda p: p.get("sold_count", 0) or 0, reverse=True)
-            elif sort_by == "5":
-                products.sort(key=lambda p: (p.get("rating", 0) or 0, p.get("review_count", 0) or 0), reverse=True)
-            elif sort_by == "best":
-                for p in products:
-                    sold = p.get("sold_count", 0) or 0
-                    rating = p.get("rating", 0) or 0
-                    reviews = p.get("review_count", 0) or 0
-                    p["_score"] = round((sold * 0.4) + (rating * 20 * 0.3) + (reviews * 0.3), 2)
-                products.sort(key=lambda p: p.get("_score", 0), reverse=True)
-
-            if products:
-                total_sold = sum(p.get("sold_count", 0) or 0 for p in products)
-                avg_price = sum(p.get("price", 0) or 0 for p in products) // max(len(products), 1)
-                try:
-                    velocities = [float(p.get("velocity", "0").replace("%/jam", "").replace("+", "")) for p in products if p.get("velocity")]
-                    top_vel = max(velocities) if velocities else 0
-                except (ValueError, TypeError):
-                    top_vel = 0
-
-                metrics = {
-                    "total_products": len(products),
-                    "avg_price": avg_price,
-                    "market_volume": str(total_sold),
-                    "top_velocity": f"+{top_vel:.1f}%",
-                }
-
-                print(f"[SearchScraper] OK: {len(products)} produk (limited to {safe_limit})")
-                return {"products": products, "metrics": metrics, "error": None, "keyword": keyword}
-
-            print(f"[SearchScraper] No products found")
-            return {"products": [], "metrics": {"total_products": 0, "avg_price": 0, "market_volume": "0", "top_velocity": "+0%"}, "error": "Tidak ada produk ditemukan", "keyword": keyword}
-
-        except FuturesTimeout:
-            print(f"[SearchScraper] Timeout on attempt {attempt+1}, retrying...")
-            continue
-        except Exception as e:
-            err_msg = str(e)
-            print(f"[SearchScraper] Attempt {attempt+1} error: {err_msg[:80]}")
-            if "monthly" in err_msg.lower() or "limit" in err_msg.lower():
-                continue
-            _send_scraper_alert("SCRAPE_ERROR", f"Apify Error: {err_msg}")
-            return {
-                "products": [],
-                "metrics": {"total_products": 0, "avg_price": 0, "market_volume": "0", "top_velocity": "+0%"},
-                "error": f"Apify Error: {err_msg}",
-                "keyword": keyword,
-            }
-
-    _send_scraper_alert("SCRAPE_ERROR", f"All {max_retries} tokens failed for '{keyword}'")
-    return {
-        "products": [],
-        "metrics": {"total_products": 0, "avg_price": 0, "market_volume": "0", "top_velocity": "+0%"},
-        "error": f"All {max_retries} Apify tokens exceeded limit",
-        "keyword": keyword,
-    }
-
-
-def _fallback_scrape(keyword: str, limit: int, error_msg: str, sort_by: str = "default", marketplace: str = "tokopedia") -> dict:
-    """Fallback ke mock data jika Apify gagal."""
-    print(f"[SearchScraper] Falling back to mock data for '{keyword}' (marketplace={marketplace})")
+    """
+    Scrape Tokopedia via GraphQL NATIVE (0% Apify) - TLS/JA3 fingerprint Chrome
+    memakai curl_cffi. HANYA data asli: bila native gagal -> kosong + error jujur
+    (TIDAK PERNAH mengembalikan data mock/palsu).
+    """
+    empty = {"products": [],
+             "metrics": {"total_products": 0, "avg_price": 0, "market_volume": "0", "top_velocity": "+0%"}}
     try:
-        result = dynamic_scrape(keyword, limit, sort_by, marketplace)
-        result["error"] = f"Fallback mode: {error_msg}"
-        return result
-    except Exception as mock_err:
-        print(f"[SearchScraper] Mock fallback also failed: {mock_err}")
-        return {
-            "products": [],
-            "metrics": {"total_products": 0, "avg_price": 0, "market_volume": "0", "top_velocity": "+0%"},
-            "error": f"Both scraper and fallback failed: {error_msg}",
-            "keyword": keyword,
-        }
-
-
-def generate_mock_reviews(product_name: str, product_rating: float, count: int = 10) -> list:
-    """Generate review realistis berdasarkan rating produk."""
-    import random
-    random.seed(hash(product_name or "") % 10000)
-
-    NAMES = [
-        "Budi***", "Rina***", "Agus***", "Dewi***", "Rizki***", "Putri***",
-        "Andi***", "Sari***", "Dimas***", "Maya***", "Fajar***", "Lina***",
-        "Hendra***", "Nina***", "Yoga***", "Eka***", "Adi***", "Siti***",
-        "Rudi***", "Ani***", "Heri***", "Wati***", "Bambang***", "Ratna***",
-    ]
-
-    POSITIVE_5 = [
-        "Barang sesuai deskripsi, kualitas oke! Recommended seller.",
-        "Pengiriman cepat, bahan bagus. Puas banget!",
-        "Produk original, packing rapi. Thanks seller!",
-        "Kualitas mantap, harga terjangkau. Pasti order lagi.",
-        "Sesuai ekspektasi, warna sama persis. Top!",
-        "Seller ramah, barang cepat sampai. Five star!",
-        "Bagus banget! Anak saya suka. Terima kasih.",
-        "Kualitas premium, ga nyesel beli disini.",
-        "Best product! Sesuai foto, ga ada cacat.",
-        "Mantap jiwa! Langsung repeat order.",
-    ]
-
-    POSITIVE_4 = [
-        "Pengiriman cepat, bahan lumayan. Overall oke.",
-        "Barang bagus, tapi agak kecil dari ekspektasi.",
-        "Kualitas ok, packaging biasa saja.",
-        "Produk sesuai, cuma agak lama sampe.",
-        "Worth it lah untuk harga segini. Mantap.",
-        "Bahan enak, jahitan rapi. Cuma warnanya agak beda.",
-        "Seller responsive, barang cepat dikirim.",
-        "Lumayan lah, ga jelek juga ga terlalu bagus.",
-    ]
-
-    MIXED_3 = [
-        "Biasa aja sih, sesuai harga.",
-        "Bahan tipis, tapi masih oke lah.",
-        "Agak kecewa, beda sama foto dikit.",
-        "Pengiriman lambat, tapi barangnya oke.",
-        "Standar lah, ga spesial tapi ga buruk.",
-        "Kurang puas, lebih kecil dari yang dikira.",
-    ]
-
-    NEGATIVE_2 = [
-        "Barang cacat dikit, kecewa.",
-        "Warna agak beda, kurang sesuai.",
-    ]
-
-    NEGATIVE_1 = [
-        "Barang tidak sesuai, kualitas jelek.",
-        "Sangat kecewa, tidak rekomendasi.",
-    ]
-
-    target_rating = product_rating or 4.5
-
-    reviews = []
-    for i in range(count):
-        roll = random.random()
-        if target_rating >= 4.5:
-            if roll < 0.7:
-                r = 5; comment = random.choice(POSITIVE_5)
-            elif roll < 0.92:
-                r = 4; comment = random.choice(POSITIVE_4)
-            elif roll < 0.98:
-                r = 3; comment = random.choice(MIXED_3)
-            else:
-                r = random.choice([1, 2])
-                comment = random.choice(NEGATIVE_2 if r == 2 else NEGATIVE_1)
-        elif target_rating >= 4.0:
-            if roll < 0.5:
-                r = 5; comment = random.choice(POSITIVE_5)
-            elif roll < 0.82:
-                r = 4; comment = random.choice(POSITIVE_4)
-            elif roll < 0.95:
-                r = 3; comment = random.choice(MIXED_3)
-            else:
-                r = random.choice([1, 2])
-                comment = random.choice(NEGATIVE_2 if r == 2 else NEGATIVE_1)
-        else:
-            if roll < 0.3:
-                r = 5; comment = random.choice(POSITIVE_5)
-            elif roll < 0.55:
-                r = 4; comment = random.choice(POSITIVE_4)
-            elif roll < 0.8:
-                r = 3; comment = random.choice(MIXED_3)
-            elif roll < 0.93:
-                r = 2; comment = random.choice(NEGATIVE_2)
-            else:
-                r = 1; comment = random.choice(NEGATIVE_1)
-
-        days_ago = random.randint(0, 14)
-        mock_dt = datetime.now(timezone.utc) - timedelta(days=days_ago)
-        reviews.append({
-            "username": random.choice(NAMES),
-            "rating": float(r),
-            "comment": comment,
-            "created_at": mock_dt.isoformat(),
-        })
-
-    random.seed()
-    return reviews
+        from scraper.tokopedia_native import search_products as _native_search, is_available
+        if not is_available():
+            raise RuntimeError("curl_cffi tidak terpasang - jalankan: pip install curl_cffi")
+        result = _native_search(keyword, limit, sort_by)
+        if result.get("products"):
+            print(f"[TokopediaNative] Search OK: {len(result['products'])} produk (0% Apify)")
+            return result
+        # native jalan tapi 0 produk -> jujur: kosong + error (tanpa data palsu)
+        err = result.get("error") or "Tidak ada produk ditemukan"
+        print(f"[TokopediaNative] 0 produk: {err}")
+        return {**empty, "error": err, "keyword": keyword}
+    except Exception as e:
+        print(f"[TokopediaNative] Gagal ({e}) -> TANPA data palsu, kembalikan error")
+        return {**empty, "error": f"Gagal mengambil data Tokopedia: {e}", "keyword": keyword}
 
 
 def scrape_product_reviews(product_url: str, limit: int = 10) -> list:
     """
     Review Scraper - ambil ulasan produk (Tokopedia atau Shopee).
     Hard limit: min(limit, 40).
-    Jika Apify gagal, fallback ke mock review realistis.
+    Tokopedia: native GraphQL (data asli). Shopee: Apify. Gagal -> [] (tanpa mock).
     Return: [{username, rating, comment, created_at}, ...]
     """
     safe_review_limit = min(limit, 40)
@@ -516,59 +244,18 @@ def scrape_product_reviews(product_url: str, limit: int = 10) -> list:
     if "tokopedia.com" not in product_url:
         return []
 
+    # NATIVE (0% Apify): GraphQL productReviewList via curl_cffi
+    # HANYA ulasan asli — bila gagal/kosong -> [] (TIDAK PERNAH ulasan palsu).
     try:
-        from apify_client import ApifyClient
-
-        clean_url = _clean_product_url(product_url)
-        print(f"[ReviewScraper] Fetching: {clean_url[:80]}... (limit={safe_review_limit})")
-        client = ApifyClient(_get_topo_token())
-
-        run_input = {
-            "product_url": clean_url,
-            "product_id": "",
-            "results_wanted": safe_review_limit,
-            "max_pages": 5,
-            "sort_by": "create_time desc",
-        }
-
-        with ThreadPoolExecutor(max_workers=1) as executor:
-            future = executor.submit(client.actor(REVIEW_ACTOR).call, run_input=run_input)
-            run = future.result(timeout=APIFY_TIMEOUT_SECONDS)
-
-        reviews = []
-        items = list(client.dataset(run.default_dataset_id).iterate_items())
-        for item in items:
-            username = item.get("buyer_name") or item.get("username") or "Anonymous"
-            raw_rating = item.get("rating") or item.get("score") or 0
-            try:
-                review_rating = float(raw_rating)
-            except (ValueError, TypeError):
-                review_rating = 0
-            comment = item.get("review_text") or item.get("comment") or ""
-
-            raw_created = item.get("review_time_iso") or item.get("created_at") or item.get("fetched_at") or ""
-            reviews.append({
-                "username": str(username)[:255],
-                "rating": review_rating,
-                "comment": str(comment)[:2000],
-                "created_at": str(raw_created)[:50] if raw_created else "",
-            })
-
-            if len(reviews) >= safe_review_limit:
-                break
-
-        print(f"[ReviewScraper] OK: {len(reviews)} real reviews from Apify")
-        return reviews[:safe_review_limit]
-
-    except FuturesTimeout:
-        print(f"[ReviewScraper] Timeout after {APIFY_TIMEOUT_SECONDS}s, using mock reviews")
-        product_name = product_url.split("/")[-1][:60] if product_url else "Unknown"
-        return generate_mock_reviews(product_name, 4.5, safe_review_limit)
-
+        from scraper.tokopedia_native import get_reviews as _native_reviews, is_available
+        if not is_available():
+            raise RuntimeError("curl_cffi tidak terpasang")
+        reviews = _native_reviews(product_url, safe_review_limit)
+        print(f"[ReviewScraper] {len(reviews)} ulasan asli (native Tokopedia)")
+        return reviews
     except Exception as e:
-        print(f"[ReviewScraper] Error: {e}, using mock reviews")
-        product_name = product_url.split("/")[-1][:60] if product_url else "Unknown"
-        return generate_mock_reviews(product_name, 4.5, safe_review_limit)
+        print(f"[ReviewScraper] Native error: {e} -> tanpa ulasan palsu (return [])")
+        return []
 
 
 def parse_review_summary(raw_reviews: list) -> dict:
