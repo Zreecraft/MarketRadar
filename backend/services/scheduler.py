@@ -14,14 +14,19 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from database import SessionLocal
 from models import User, SearchHistory, Product, Review, ProductSnapshot
 from scraper.adapter import scrape_search
+from services.backup import backup_database
 
 scheduler = BackgroundScheduler()
 
 
 def init_scheduler():
     scheduler.add_job(auto_crawl_job, "cron", minute=0, id="auto_crawl")
+    scheduler.add_job(backup_database, "cron", hour=3, minute=0, id="daily_backup", misfire_grace_time=3600)
     scheduler.start()
     print("[Scheduler] APScheduler started - auto-crawl check setiap menit ke-0")
+    print("[Scheduler] Auto-backup database harian aktif - tiap jam 03:00 (folder backend/backups/)")
+    # Backup saat server menyala (aman kalau server sempat mati lama)
+    backup_database()
 
 
 def shutdown_scheduler():

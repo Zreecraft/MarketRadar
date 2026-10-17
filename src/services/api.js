@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { backendStatus } from './backendStatus'
 
 const api = axios.create({
   baseURL: 'http://localhost:8000/api',
@@ -16,8 +17,15 @@ api.interceptors.request.use((config) => {
 })
 
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    backendStatus.online = true
+    return response
+  },
   (error) => {
+    // Tidak ada response sama sekali = backend mati / tidak terjangkau
+    if (!error.response) {
+      backendStatus.online = false
+    }
     const status = error.response?.status
     const url = error.config?.url || ''
     const isAuthRoute = url.includes('/auth/login') || url.includes('/auth/register')

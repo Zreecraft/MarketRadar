@@ -13,6 +13,7 @@ export const useSearchStore = defineStore('search', () => {
   const isSyncing = computed(() => syncCount.value > 0)
   const error = ref(null)
   const scraperError = ref(null)
+  const historyError = ref(false)
 
   const autoCrawlHour = ref(9)
   const autoCrawlKeywords = ref([])
@@ -29,7 +30,9 @@ export const useSearchStore = defineStore('search', () => {
       const res = await api.get('/history')
       console.log('[History] Response:', res.data.length, 'items')
       searchHistory.value = res.data
+      historyError.value = false
     } catch (e) {
+      historyError.value = true
       console.error('[History] Error:', e.response?.data?.detail || e.message)
     }
   }
@@ -284,6 +287,7 @@ export const useSearchStore = defineStore('search', () => {
     isSyncing,
     error,
     scraperError,
+    historyError,
     autoCrawlHour,
     autoCrawlKeywords,
     reviewSummary,
