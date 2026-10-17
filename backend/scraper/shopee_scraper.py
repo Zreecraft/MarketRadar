@@ -220,7 +220,7 @@ def _to_actor_url(url: str) -> str:
     return url
 
 
-def _step2_detail_with_reviews(product_urls: list, max_reviews: int = 10) -> tuple:
+def _step2_detail_with_reviews(product_urls: list, max_reviews: int = 5) -> tuple:
     """
     Detail actor dengan includeReviews:true.
     Returns: (details_dict, reviews_list)
@@ -606,7 +606,7 @@ def scrape_search_shopee(keyword: str, user_limit: int = 10, sort_by: str = "def
         detail_limit = min(len(product_urls), 10)
 
         try:
-            details, raw_reviews = _step2_detail_with_reviews(product_urls[:detail_limit], max_reviews=10)
+            details, raw_reviews = _step2_detail_with_reviews(product_urls[:detail_limit], max_reviews=5)
 
             details_by_key = {}
             for url_key, detail in details.items():

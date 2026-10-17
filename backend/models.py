@@ -93,3 +93,14 @@ class Review(Base):
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
     product = relationship("Product", back_populates="reviews")
+
+
+class ScrapeCache(Base):
+    """Cache hasil scrape (hemat kuota Apify). Key = hash(keyword|sort|marketplace|limit)."""
+    __tablename__ = "scrape_cache"
+
+    id = Column(Integer, primary_key=True, index=True)
+    cache_key = Column(String(64), unique=True, index=True, nullable=False)
+    marketplace = Column(String(50), default="")
+    result_json = Column(Text, default="")
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))

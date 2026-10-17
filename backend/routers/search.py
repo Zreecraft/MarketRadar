@@ -9,6 +9,7 @@ from schemas import SearchRequest, ScrapeRequest, SearchApiResponse, ProductResp
 from routers.auth import require_auth
 from scraper.adapter import scrape_search, scrape_product_reviews
 from services.mock_scraper import generate_chart_data, generate_chart_data_from_snapshots, generate_chart_data_from_reviews, combine_chart_data
+from services.cache import make_cache_key, get_cached, set_cached
 
 router = APIRouter(prefix="/api", tags=["search"])
 
@@ -42,9 +43,13 @@ def _update_ratings_from_reviews(db, search_id, review_limit=5):
     from concurrent.futures import ThreadPoolExecutor, as_completed
 
     products = db.query(Product).filter(Product.search_id == search_id).all()
+    # HANYA produk Tokopedia yang di-update rating via review fetch.
+    # Produk Shopee DILEWATI: rating + review-nya sudah asli dari actor Apify,
+    # jadi tidak perlu nembak reviews-actor Apify per produk (boros kuota).
     eligible = [
         p for p in products
-        if p.shopee_url and ((p.sold_count or 0) > 0 or (p.review_count or 0) > 0)
+        if (p.marketplace or "tokopedia") == "tokopedia"
+        and p.shopee_url and ((p.sold_count or 0) > 0 or (p.review_count or 0) > 0)
     ]
 
     if not eligible:
@@ -142,18 +147,29 @@ async def search_products(
     safe_product_limit = min(data.product_limit, 20)
     marketplace = data.marketplace or "tokopedia"
     safe_review_limit = min(data.review_limit, 10) if marketplace == "all" else min(data.review_limit, 40)
-    print(f"[Search] Scraping: {data.keyword} (product_limit={safe_product_limit}, sort_by={data.sort_by}, marketplace={marketplace})")
-    try:
-        result = await asyncio.wait_for(
-            asyncio.to_thread(scrape_search, data.keyword, safe_product_limit, data.sort_by, marketplace),
-            timeout=180
-        )
-    except asyncio.TimeoutError:
-        print(f"[Search] Timeout 180s for '{data.keyword}'")
-        result = {
-            "products": [], "metrics": {"total_products": 0, "avg_price": 0, "market_volume": "0", "top_velocity": "+0%"},
-            "reviews": [], "error": "Scraping timeout setelah 3 menit", "keyword": data.keyword,
-        }
+
+    # --- CACHE: cek dulu sebelum panggil Apify ---
+    cache_key = make_cache_key(data.keyword, data.sort_by, marketplace, safe_product_limit)
+    cached = get_cached(cache_key)
+    if cached is not None:
+        result = cached
+        print(f"[Search] CACHE HIT '{data.keyword}' ({marketplace}) -> 0 panggilan Apify")
+    else:
+        print(f"[Search] Scraping: {data.keyword} (product_limit={safe_product_limit}, sort_by={data.sort_by}, marketplace={marketplace})")
+        try:
+            result = await asyncio.wait_for(
+                asyncio.to_thread(scrape_search, data.keyword, safe_product_limit, data.sort_by, marketplace),
+                timeout=180
+            )
+        except asyncio.TimeoutError:
+            print(f"[Search] Timeout 180s for '{data.keyword}'")
+            result = {
+                "products": [], "metrics": {"total_products": 0, "avg_price": 0, "market_volume": "0", "top_velocity": "+0%"},
+                "reviews": [], "error": "Scraping timeout setelah 3 menit", "keyword": data.keyword,
+            }
+        # simpan ke cache hanya bila ada produk (hasil valid)
+        if result.get("products"):
+            set_cached(cache_key, result, marketplace)
     print(f"[Search] Result: {len(result['products'])} produk")
 
     search_record = SearchHistory(
