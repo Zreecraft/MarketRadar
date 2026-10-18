@@ -6,6 +6,8 @@ Auto-Crawl Scheduler - APScheduler background job untuk auto-crawling Tokopedia.
 """
 import sys
 import os
+import random
+import time
 from datetime import datetime, timezone, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -15,6 +17,9 @@ from database import SessionLocal
 from models import User, SearchHistory, Product, Review, ProductSnapshot
 from scraper.adapter import scrape_search
 from services.backup import backup_database
+from config import SYNC_JITTER_MAX_SECONDS
+from services.cache import make_cache_key
+from services.scrape_manager import get_scrape
 
 scheduler = BackgroundScheduler()
 
@@ -80,6 +85,12 @@ def auto_crawl_job():
 
             print(f"[AutoCrawl] User '{user.name}': {len(keywords)} keyword")
 
+            # Jitter: sebar waktu mulai antar-user supaya tidak menumpuk di detik ke-0
+            if SYNC_JITTER_MAX_SECONDS > 0:
+                delay = random.uniform(0, SYNC_JITTER_MAX_SECONDS)
+                print(f"[AutoCrawl]   jitter {delay:.1f}s untuk '{user.name}'")
+                time.sleep(delay)
+
             for search in keywords:
                 total_keywords += 1
                 try:
@@ -97,7 +108,15 @@ def auto_crawl_job():
                         ))
                     db.flush()
 
-                    result = scrape_search(search.keyword, 10, marketplace=search.marketplace or "tokopedia")
+                    mp = search.marketplace or "tokopedia"
+                    crawl_key = make_cache_key(search.keyword, "default", mp, 10)
+
+                    def _produce_crawl(kw=search.keyword, market=mp):
+                        return scrape_search(kw, 10, marketplace=market)
+
+                    # read_cache=False -> auto-crawl ambil data segar; TETAP kena dedupe + limiter
+                    result, _src = get_scrape(crawl_key, mp, _produce_crawl, crawl_key, False)
+                    print(f"[AutoCrawl]   source={_src}")
 
                     db.query(Review).filter(
                         Review.product_id.in_(

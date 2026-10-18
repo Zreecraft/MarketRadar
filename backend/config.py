@@ -36,3 +36,19 @@ if _topo_token and _topo_token not in APIFY_TOKENS:
 # Backward compat
 APIFY_TOKEN_TOPO = APIFY_TOKENS[0] if APIFY_TOKENS else ""
 SHOPEE_TOKENS = APIFY_TOKENS[:]
+
+# --- Scrape gateway (Fase A+): concurrency, budget, rate limit ---
+MAX_TOKO_CONCURRENCY = int(os.getenv("MAX_TOKO_CONCURRENCY", "2"))
+MAX_SHOPEE_CONCURRENCY = int(os.getenv("MAX_SHOPEE_CONCURRENCY", "3"))
+# Detik maksimum menunggu giliran sebelum balik "server ramai"
+SCRAPE_QUEUE_TIMEOUT = float(os.getenv("SCRAPE_QUEUE_TIMEOUT", "45"))
+# Pencarian maks per user per menit
+USER_RATE_LIMIT_PER_MIN = int(os.getenv("USER_RATE_LIMIT_PER_MIN", "10"))
+# TTL detail produk di product_cache (jam)
+SHOPEE_DETAIL_TTL_HOURS = float(os.getenv("SHOPEE_DETAIL_TTL_HOURS", "6"))
+# Budget actor Apify per hari (0 = tanpa batas)
+APIFY_DAILY_BUDGET = int(os.getenv("APIFY_DAILY_BUDGET", "500"))
+# Fraksi budget yang memicu peringatan (0.8 = 80%)
+APIFY_DAILY_WARN = float(os.getenv("APIFY_DAILY_WARN", "0.8"))
+# Jitter antar-user auto-crawl (detik) supaya banyak user di jam sama tidak menumpuk
+SYNC_JITTER_MAX_SECONDS = int(os.getenv("SYNC_JITTER_MAX_SECONDS", "10"))

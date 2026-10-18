@@ -9,7 +9,9 @@ from schemas import SearchRequest, ScrapeRequest, SearchApiResponse, ProductResp
 from routers.auth import require_auth
 from scraper.adapter import scrape_search, scrape_product_reviews
 from services.mock_scraper import generate_chart_data, generate_chart_data_from_snapshots, generate_chart_data_from_reviews, combine_chart_data
-from services.cache import make_cache_key, get_cached, set_cached
+from services.cache import make_cache_key
+from services.ratelimit import allow_search
+from services.scrape_manager import get_scrape
 
 router = APIRouter(prefix="/api", tags=["search"])
 
@@ -113,6 +115,13 @@ async def search_products(
     db: Session = Depends(get_db),
     user: User = Depends(require_auth),
 ):
+    # Rate limit per user (hemat kuota bersama)
+    if not allow_search(user.id):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Terlalu banyak pencarian, tunggu sebentar lalu coba lagi.",
+        )
+
     existing = (
         db.query(SearchHistory)
         .filter(
@@ -148,28 +157,33 @@ async def search_products(
     marketplace = data.marketplace or "tokopedia"
     safe_review_limit = min(data.review_limit, 10) if marketplace == "all" else min(data.review_limit, 40)
 
-    # --- CACHE: cek dulu sebelum panggil Apify ---
+    # --- GERBANG: cache + single-flight (dedupe) + limiter per sumber ---
     cache_key = make_cache_key(data.keyword, data.sort_by, marketplace, safe_product_limit)
-    cached = get_cached(cache_key)
-    if cached is not None:
-        result = cached
-        print(f"[Search] CACHE HIT '{data.keyword}' ({marketplace}) -> 0 panggilan Apify")
-    else:
-        print(f"[Search] Scraping: {data.keyword} (product_limit={safe_product_limit}, sort_by={data.sort_by}, marketplace={marketplace})")
-        try:
-            result = await asyncio.wait_for(
-                asyncio.to_thread(scrape_search, data.keyword, safe_product_limit, data.sort_by, marketplace),
-                timeout=180
-            )
-        except asyncio.TimeoutError:
-            print(f"[Search] Timeout 180s for '{data.keyword}'")
-            result = {
-                "products": [], "metrics": {"total_products": 0, "avg_price": 0, "market_volume": "0", "top_velocity": "+0%"},
-                "reviews": [], "error": "Scraping timeout setelah 3 menit", "keyword": data.keyword,
-            }
-        # simpan ke cache hanya bila ada produk (hasil valid)
-        if result.get("products"):
-            set_cached(cache_key, result, marketplace)
+
+    def _produce():
+        return scrape_search(data.keyword, safe_product_limit, data.sort_by, marketplace)
+
+    print(f"[Search] '{data.keyword}' (limit={safe_product_limit}, sort={data.sort_by}, mp={marketplace})")
+    try:
+        result, source = await asyncio.wait_for(
+            asyncio.to_thread(get_scrape, cache_key, marketplace, _produce, cache_key),
+            timeout=180,
+        )
+        print(f"[Search] source={source}, {len(result.get('products', []))} produk")
+    except asyncio.TimeoutError:
+        print(f"[Search] Timeout 180s for '{data.keyword}'")
+        source = "timeout"
+        result = {
+            "products": [], "metrics": {"total_products": 0, "avg_price": 0, "market_volume": "0", "top_velocity": "+0%"},
+            "reviews": [], "error": "Scraping timeout setelah 3 menit", "keyword": data.keyword,
+        }
+    except Exception as e:
+        print(f"[Search] Gateway error: {e}")
+        source = "error"
+        result = {
+            "products": [], "metrics": {"total_products": 0, "avg_price": 0, "market_volume": "0", "top_velocity": "+0%"},
+            "reviews": [], "error": str(e), "keyword": data.keyword,
+        }
     print(f"[Search] Result: {len(result['products'])} produk")
 
     search_record = SearchHistory(
@@ -225,8 +239,12 @@ async def search_products(
             print(f"[Search] Saved {saved_reviews} Shopee reviews")
 
     # Skip _update_ratings_from_reviews untuk Shopee
-    # Rating dari search actor sudah benar, jangan di-overwrite
-    if marketplace == "tokopedia" or marketplace == "all":
+    # Rating dari search actor sudah benar, jangan di-overwrite.
+    # Untuk Tokopedia: fetch review native HANYA saat scrape BARU (scraped/shared).
+    # Saat hasil dari CACHE dilewati -> respons cepat; review lengkap diambil
+    # on-demand saat user buka produk (tombol "Muat Ulasan"). Rating & review count
+    # tetap berasal dari search native (aman).
+    if source in ("scraped", "shared") and marketplace in ("tokopedia", "all"):
         await asyncio.to_thread(_update_ratings_from_reviews, db, search_record.id, safe_review_limit)
 
     products = db.query(Product).filter(Product.search_id == search_record.id).all()
@@ -319,7 +337,26 @@ async def sync_search(
     marketplace = (data.marketplace if data and data.marketplace else existing.marketplace) or "tokopedia"
 
     print(f"[Sync] Re-scraping: {existing.keyword} (sort_by={sort_by}, marketplace={marketplace})")
-    result = await asyncio.to_thread(scrape_search, existing.keyword, product_limit, sort_by, marketplace)
+    sync_key = make_cache_key(existing.keyword, sort_by, marketplace, product_limit)
+
+    def _produce_sync():
+        return scrape_search(existing.keyword, product_limit, sort_by, marketplace)
+
+    try:
+        # read_cache=False -> sync selalu data segar, TETAP kena dedupe + limiter per sumber
+        result, source = await asyncio.wait_for(
+            asyncio.to_thread(get_scrape, sync_key, marketplace, _produce_sync, sync_key, False),
+            timeout=180,
+        )
+        print(f"[Sync] source={source}, {len(result.get('products', []))} produk")
+    except asyncio.TimeoutError:
+        print(f"[Sync] Timeout 180s for '{existing.keyword}'")
+        result = {"products": [], "metrics": {"total_products": 0, "avg_price": 0, "market_volume": "0", "top_velocity": "+0%"},
+                  "reviews": [], "error": "Sync timeout", "keyword": existing.keyword}
+    except Exception as e:
+        print(f"[Sync] Gateway error: {e}")
+        result = {"products": [], "metrics": {"total_products": 0, "avg_price": 0, "market_volume": "0", "top_velocity": "+0%"},
+                  "reviews": [], "error": str(e), "keyword": existing.keyword}
 
     if data and data.marketplace and data.marketplace != existing.marketplace:
         existing.marketplace = data.marketplace

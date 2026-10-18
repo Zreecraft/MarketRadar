@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Float, DateTime, Boolean, ForeignKey, Text
+from sqlalchemy import Column, Integer, String, Float, DateTime, Boolean, ForeignKey, Text, UniqueConstraint
 from sqlalchemy.orm import relationship
 from datetime import datetime, timezone
 from database import Base
@@ -104,3 +104,21 @@ class ScrapeCache(Base):
     marketplace = Column(String(50), default="")
     result_json = Column(Text, default="")
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class ProductCache(Base):
+    """
+    Cache detail+review per PRODUK (dedupe lintas keyword & user).
+    Key unik: marketplace + item_id. Dipakai jalur on-demand saat user buka produk.
+    """
+    __tablename__ = "product_cache"
+    __table_args__ = (
+        UniqueConstraint("marketplace", "item_id", name="uq_product_cache_key"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    marketplace = Column(String(50), nullable=False, index=True)
+    item_id = Column(String(64), nullable=False, index=True)
+    detail_json = Column(Text, default="")
+    reviews_json = Column(Text, default="")
+    last_fetch = Column(DateTime, default=lambda: datetime.now(timezone.utc))

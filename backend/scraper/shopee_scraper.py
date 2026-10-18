@@ -14,6 +14,7 @@ import json
 import random
 from datetime import datetime, timezone, timedelta
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout
+import threading
 
 APIFY_TIMEOUT_SECONDS = 120
 
@@ -22,6 +23,48 @@ DETAIL_ACTOR = "LwARSYSMWLBZfXfdr"
 REVIEWS_ACTOR = "vX1uhoJOlFc6UYe9N"
 
 _shopee_token_index = 0
+
+# ============================================================
+# BUDGET HARIAN APIFY + ALERT TELEGRAM
+# ============================================================
+_apify_lock = threading.Lock()
+_apify_usage = {"date": None, "runs": 0, "warned": False, "alerted": False}
+
+
+def _send_quota_alert(msg: str):
+    try:
+        from services.notifier import send_admin_alert
+        send_admin_alert("APIFY_QUOTA", msg)
+        print(f"[ApifyBudget] ALERT: {msg}")
+    except Exception as e:
+        print(f"[ApifyBudget] alert gagal: {e}")
+
+
+def _note_actor_run() -> int:
+    """Catat 1 pemakaian actor Apify; peringatan saat mendekati budget, alert saat lewat."""
+    from config import APIFY_DAILY_BUDGET, APIFY_DAILY_WARN
+    today = datetime.now(timezone.utc).date()
+    with _apify_lock:
+        if _apify_usage["date"] != today:
+            _apify_usage.update(date=today, runs=0, warned=False, alerted=False)
+        _apify_usage["runs"] += 1
+        runs = _apify_usage["runs"]
+        if not APIFY_DAILY_BUDGET:
+            return runs
+        frac = runs / float(APIFY_DAILY_BUDGET)
+        if frac >= 1.0 and not _apify_usage["alerted"]:
+            _apify_usage["alerted"] = True
+            _send_quota_alert(
+                f"Kuota Apify HABIS hari ini ({runs}/{APIFY_DAILY_BUDGET} actor). "
+                "Scrape Shopee akan gagal sampai besok atau budget dinaikkan."
+            )
+        elif frac >= APIFY_DAILY_WARN and not _apify_usage["warned"]:
+            _apify_usage["warned"] = True
+            _send_quota_alert(
+                f"Kuota Apify mendekati batas: {runs}/{APIFY_DAILY_BUDGET} "
+                f"({int(frac * 100)}%)."
+            )
+    return runs
 
 
 def _get_token():
@@ -172,11 +215,13 @@ def _step1_search(keyword: str, limit: int, sort_by: str) -> list:
 
     max_retries = min(len(APIFY_TOKENS), 5)
     last_error = None
+    quota_failed = False
 
     for attempt in range(max_retries):
         token = _get_token()
         client = ApifyClient(token)
         print(f"[ShopeeSearch] Searching: '{keyword}' (limit={limit}) attempt={attempt+1} token=...{token[-8:]}")
+        _note_actor_run()
         try:
             with ThreadPoolExecutor(max_workers=1) as executor:
                 future = executor.submit(client.actor(SEARCH_ACTOR).call, run_input=run_input)
@@ -190,10 +235,15 @@ def _step1_search(keyword: str, limit: int, sort_by: str) -> list:
             err_msg = str(e)
             print(f"[ShopeeSearch] Attempt {attempt+1} failed: {err_msg[:80]}")
             if "monthly" in err_msg.lower() or "limit" in err_msg.lower():
+                quota_failed = True
                 continue
             raise
 
     print(f"[ShopeeSearch] All {max_retries} tokens failed. Last error: {last_error}")
+    if quota_failed:
+        _send_quota_alert(
+            f"Semua token Apify gagal karena KUOTA saat search '{keyword}'. Periksa billing Apify."
+        )
     return []
 
 
@@ -243,6 +293,7 @@ def _step2_detail_with_reviews(product_urls: list, max_reviews: int = 5) -> tupl
 
     print(f"[ShopeeDetail] Fetching detail + reviews for {len(actor_urls)} products")
     print(f"[ShopeeDetail] Actor URLs: {[u[:60]+'...' for u in actor_urls]}")
+    _note_actor_run()
     with ThreadPoolExecutor(max_workers=1) as executor:
         future = executor.submit(client.actor(DETAIL_ACTOR).call, run_input=run_input)
         run = future.result(timeout=APIFY_TIMEOUT_SECONDS)
@@ -305,6 +356,7 @@ def _step3_reviews(product_urls: list, max_reviews: int = 10) -> list:
 
     print(f"[ShopeeReviews] Fetching real reviews for {len(product_urls)} products")
     try:
+        _note_actor_run()
         with ThreadPoolExecutor(max_workers=1) as executor:
             future = executor.submit(client.actor(REVIEWS_ACTOR).call, run_input=run_input)
             run = future.result(timeout=APIFY_TIMEOUT_SECONDS)
@@ -582,12 +634,13 @@ def _map_review(review: dict) -> dict:
 
 def scrape_search_shopee(keyword: str, user_limit: int = 10, sort_by: str = "default") -> dict:
     """
-    Shopee Scraper: Search + Detail + Real Reviews.
+    Shopee Scraper - SEARCH SAJA (hemat Apify): 1 actor search per keyword unik.
+    Detail (deskripsi/varian) & review diambil ON-DEMAND saat user buka produk
+    (fetch_shopee_detail_reviews -> product_cache).
     Return: {products, metrics, reviews, error, keyword}
     """
     safe_limit = min(user_limit, 20)
-    details = {}
-    raw_reviews = []
+    reviews = []
 
     try:
         search_items = _step1_search(keyword, safe_limit, sort_by)
@@ -595,51 +648,10 @@ def scrape_search_shopee(keyword: str, user_limit: int = 10, sort_by: str = "def
             return _empty(keyword, "Tidak ada produk ditemukan dari Shopee")
 
         products = []
-        product_urls = []
         for i, item in enumerate(search_items):
-            p = _map_product(item, keyword, i)
-            products.append(p)
-            if p.get("shopee_url"):
-                product_urls.append(p["shopee_url"])
-
+            products.append(_map_product(item, keyword, i))
         products = products[:safe_limit]
-        detail_limit = min(len(product_urls), 10)
-
-        try:
-            details, raw_reviews = _step2_detail_with_reviews(product_urls[:detail_limit], max_reviews=5)
-
-            details_by_key = {}
-            for url_key, detail in details.items():
-                sid = str(detail.get("shopId") or "")
-                iid = str(detail.get("itemId") or "")
-                if sid and iid:
-                    details_by_key[f"{sid}_{iid}"] = detail
-                details_by_key[url_key] = detail
-
-            enriched_products = []
-            for i, item in enumerate(search_items[:safe_limit]):
-                sid = str(item.get("shop_id") or "")
-                iid = str(item.get("item_id") or "")
-                detail = details_by_key.get(f"{sid}_{iid}") or {}
-                p = _map_product(item, keyword, i, detail)
-                enriched_products.append(p)
-            if enriched_products:
-                products = enriched_products
-                print(f"[ShopeeEnrich] Enriched {len(products)} products")
-        except Exception as e:
-            print(f"[ShopeeEnrich] Detail failed: {e}, using search data")
-
-        reviews = [_map_review(r) for r in raw_reviews]
-
-        if not reviews and product_urls:
-            review_limit = min(len(product_urls), 5)
-            try:
-                raw_real_reviews = _step3_reviews(product_urls[:review_limit], max_reviews=5)
-                reviews = [_map_review(r) for r in raw_real_reviews]
-                if reviews:
-                    print(f"[ShopeeReviews] Got {len(reviews)} REAL reviews from Reviews Actor")
-            except Exception as e:
-                print(f"[ShopeeReviews] Reviews actor failed: {e}")
+        print(f"[ShopeeSearch] {len(products)} produk (search-only, detail+review on-demand)")
 
         for p in products:
             p.pop("_shopId", None)
@@ -718,3 +730,20 @@ def scrape_shopee_reviews(product_url: str, limit: int = 10) -> list:
     except Exception as e:
         print(f"[ShopeeReview] Error: {e}")
         return []
+
+
+def fetch_shopee_detail_reviews(product_url: str, max_reviews: int = 5) -> tuple:
+    """
+    ON-DEMAND: ambil detail (deskripsi/varian) + reviews untuk SATU produk Shopee.
+    Dipanggil saat user membuka produk (bukan saat search) -> hemat Apify.
+    Returns: (detail_dict, reviews_list). Gagal -> ({}, []).
+    """
+    if not product_url or "shopee" not in product_url:
+        return {}, []
+    try:
+        details, reviews = _step2_detail_with_reviews([product_url], max_reviews=max_reviews)
+        detail = next(iter(details.values()), {}) if details else {}
+        return detail, (reviews or [])
+    except Exception as e:
+        print(f"[ShopeeDetail] on-demand error: {e}")
+        return {}, []

@@ -1,0 +1,114 @@
+"""
+Scrape Manager - SATU gerbang untuk semua scrape
+(search, sync, auto-crawl, detail on-demand).
+
+Urutan di get_scrape():
+  1. (opsional) cek cache keyword   -> HIT? balik tanpa scrape
+  2. single-flight (dedupe)          -> key sama sedang dikerjakan? tunggu hasilnya
+  3. limiter per sumber              -> Tokopedia & Shopee punya kuota sendiri
+  4. jalankan scrape asli
+  5. simpan cache + bersihkan registry
+
+Karena SEMUA jalur lewat gerbang ini, limit & dedupe berlaku GLOBAL lintas user:
+- 10 user keyword sama  -> 1 scrape, sisanya menumpang hasil.
+- 10 user keyword beda   -> dibatasi max (Toko=2 / Shopee=3) yang berjalan serentak.
+"""
+import threading
+from concurrent.futures import Future
+from contextlib import contextmanager
+
+from config import (
+    MAX_TOKO_CONCURRENCY,
+    MAX_SHOPEE_CONCURRENCY,
+    SCRAPE_QUEUE_TIMEOUT,
+)
+
+_tokopedia_sem = threading.BoundedSemaphore(MAX_TOKO_CONCURRENCY)
+_shopee_sem = threading.BoundedSemaphore(MAX_SHOPEE_CONCURRENCY)
+
+_lock = threading.Lock()
+_inflight = {}  # dedupe_key -> Future
+
+
+@contextmanager
+def marketplace_limiter(marketplace):
+    """
+    Batasi concurrent scrape per sumber.
+    Urutan akuisisi SELALU tokopedia -> shopee untuk menghindari deadlock
+    (penting untuk marketplace='all' yang mengunci keduanya).
+    """
+    order = []
+    if marketplace in ("tokopedia", "all"):
+        order.append(_tokopedia_sem)
+    if marketplace in ("shopee", "all"):
+        order.append(_shopee_sem)
+
+    acquired = []
+    try:
+        for sem in order:
+            if not sem.acquire(timeout=SCRAPE_QUEUE_TIMEOUT):
+                raise RuntimeError(
+                    "Server sedang ramai, tunggu sebentar lalu coba lagi"
+                )
+            acquired.append(sem)
+        yield
+    finally:
+        for sem in reversed(acquired):
+            sem.release()
+
+
+def get_scrape(dedupe_key, marketplace, produce_fn, cache_key=None, read_cache=True):
+    """
+    Jalankan scrape lewat gerbang terpadu.
+
+    dedupe_key  : kunci single-flight (keyword search/sync, atau URL produk)
+    marketplace : 'tokopedia' | 'shopee' | 'all' -> menentukan limiter
+    produce_fn  : callable() yang benar-benar men-scrape
+    cache_key   : kunci cache keyword (None = tanpa cache keyword)
+    read_cache  : False untuk jalur refresh (sync/auto-crawl) yang ingin data segar
+                  (tetap MENULIS cache bila hasilnya valid)
+
+    Return: (result, source) dengan source di 'cache' | 'shared' | 'scraped'
+    """
+    # 1) CACHE keyword
+    if cache_key and read_cache:
+        from services.cache import get_cached
+        hit = get_cached(cache_key)
+        if hit is not None:
+            return hit, "cache"
+
+    # 2) SINGLE-FLIGHT (dedupe)
+    leader = False
+    with _lock:
+        fut = _inflight.get(dedupe_key)
+        if fut is None:
+            fut = Future()
+            _inflight[dedupe_key] = fut
+            leader = True
+
+    if not leader:
+        # Tunggu hasil dari yang sedang mengerjakan (tanpa menambah scrape)
+        return fut.result(timeout=SCRAPE_QUEUE_TIMEOUT + 180), "shared"
+
+    try:
+        # 3) LIMITER per sumber + 4) SCRAPE
+        with marketplace_limiter(marketplace):
+            result = produce_fn()
+        # 5) SIMPAN cache (hanya hasil valid yang memuat produk)
+        if cache_key and isinstance(result, dict) and result.get("products"):
+            from services.cache import set_cached
+            set_cached(cache_key, result, marketplace)
+        fut.set_result(result)
+        return result, "scraped"
+    except Exception as e:
+        fut.set_exception(e)
+        raise
+    finally:
+        with _lock:
+            _inflight.pop(dedupe_key, None)
+
+
+def inflight_count() -> int:
+    """Jumlah scrape yang sedang berjalan (untuk observability/testing)."""
+    with _lock:
+        return len(_inflight)
