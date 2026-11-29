@@ -25,6 +25,43 @@ REVIEWS_ACTOR = "vX1uhoJOlFc6UYe9N"
 _shopee_token_index = 0
 
 # ============================================================
+# AUTO-BLACKLIST TOKEN APIFY
+# Token yang kena "monthly limit" dikunci di memori supaya tidak
+# dipakai lagi (hemat waktu: gagal instan, langsung lompat token lain).
+# Reset otomatis saat server restart (untuk uji / token baru diisi).
+# ============================================================
+_dead_tokens = set()
+_dead_lock = threading.Lock()
+
+
+def _is_quota_error(err_msg: str) -> bool:
+    m = (err_msg or "").lower()
+    return "monthly" in m or "hard limit" in m or "usage limit" in m
+
+
+def _blacklist_token(token: str, err_msg: str):
+    with _dead_lock:
+        _dead_tokens.add(token)
+    print(f"[ShopeeToken] BLACKLIST token ...{token[-8:]}: {err_msg[:80]}")
+
+
+def _alive_tokens():
+    from config import APIFY_TOKENS
+    return [t for t in APIFY_TOKENS if t not in _dead_tokens]
+
+
+def _run_field(run, key, default=None):
+    """Baca field run. apify-client 1.x -> dict (camelCase API), 3.x -> object (snake_case)."""
+    if isinstance(run, dict):
+        if key in run:
+            return run[key]
+        # konversi snake_case -> camelCase (defaultDatasetId, storageIds, ...)
+        parts = key.split("_")
+        camel = parts[0] + "".join(p.title() for p in parts[1:])
+        return run.get(camel, default)
+    return getattr(run, key, default)
+
+# ============================================================
 # BUDGET HARIAN APIFY + ALERT TELEGRAM
 # ============================================================
 _apify_lock = threading.Lock()
@@ -38,6 +75,16 @@ def _send_quota_alert(msg: str):
         print(f"[ApifyBudget] ALERT: {msg}")
     except Exception as e:
         print(f"[ApifyBudget] alert gagal: {e}")
+
+
+def apify_budget_exhausted() -> bool:
+    """True bila budget harian actor Apify sudah lewat (untuk skip job background)."""
+    from config import APIFY_DAILY_BUDGET
+    if not APIFY_DAILY_BUDGET:
+        return False
+    today = datetime.now(timezone.utc).date()
+    with _apify_lock:
+        return _apify_usage["date"] == today and _apify_usage["runs"] >= APIFY_DAILY_BUDGET
 
 
 def _note_actor_run() -> int:
@@ -72,7 +119,13 @@ def _get_token():
     from config import APIFY_TOKENS
     if not APIFY_TOKENS:
         raise RuntimeError("No Apify tokens configured")
-    token = APIFY_TOKENS[_shopee_token_index % len(APIFY_TOKENS)]
+    alive = _alive_tokens()
+    if not alive:
+        raise RuntimeError(
+            "Semua token Apify habis kuota (monthly limit). "
+            "Pencarian Shopee tidak tersedia sementara — coba lagi nanti atau isi kuota Apify."
+        )
+    token = alive[_shopee_token_index % len(alive)]
     _shopee_token_index += 1
     return token
 
@@ -218,7 +271,16 @@ def _step1_search(keyword: str, limit: int, sort_by: str) -> list:
     quota_failed = False
 
     for attempt in range(max_retries):
-        token = _get_token()
+        try:
+            token = _get_token()
+        except RuntimeError as e:
+            # Semua token sudah hitung blacklist -> jujur + alert, jangan coba-coba
+            print(f"[ShopeeSearch] {e}")
+            _send_quota_alert(
+                f"Semua token Apify habis kuota saat search '{keyword}'. "
+                "Pencarian Shopee down sampai token diisi ulang."
+            )
+            return []
         client = ApifyClient(token)
         print(f"[ShopeeSearch] Searching: '{keyword}' (limit={limit}) attempt={attempt+1} token=...{token[-8:]}")
         _note_actor_run()
@@ -227,15 +289,17 @@ def _step1_search(keyword: str, limit: int, sort_by: str) -> list:
                 future = executor.submit(client.actor(SEARCH_ACTOR).call, run_input=run_input)
                 run = future.result(timeout=APIFY_TIMEOUT_SECONDS)
 
-            items = list(client.dataset(run.default_dataset_id).iterate_items())
+            items = list(client.dataset(_run_field(run, "default_dataset_id")).iterate_items())
             print(f"[ShopeeSearch] Got {len(items)} products")
             return items[:limit]
         except Exception as e:
             last_error = e
             err_msg = str(e)
             print(f"[ShopeeSearch] Attempt {attempt+1} failed: {err_msg[:80]}")
-            if "monthly" in err_msg.lower() or "limit" in err_msg.lower():
+            if _is_quota_error(err_msg):
+                # Token kena monthly limit -> KUNCI permanen, lanjut token berikutnya
                 quota_failed = True
+                _blacklist_token(token, err_msg)
                 continue
             raise
 
@@ -294,12 +358,21 @@ def _step2_detail_with_reviews(product_urls: list, max_reviews: int = 5) -> tupl
     print(f"[ShopeeDetail] Fetching detail + reviews for {len(actor_urls)} products")
     print(f"[ShopeeDetail] Actor URLs: {[u[:60]+'...' for u in actor_urls]}")
     _note_actor_run()
-    with ThreadPoolExecutor(max_workers=1) as executor:
-        future = executor.submit(client.actor(DETAIL_ACTOR).call, run_input=run_input)
-        run = future.result(timeout=APIFY_TIMEOUT_SECONDS)
+    try:
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            future = executor.submit(client.actor(DETAIL_ACTOR).call, run_input=run_input)
+            run = future.result(timeout=APIFY_TIMEOUT_SECONDS)
+    except Exception as e:
+        err_msg = str(e)
+        if _is_quota_error(err_msg):
+            _blacklist_token(token, err_msg)
+            raise RuntimeError(
+                "Kuota Apify habis saat ambil detail produk. Coba lagi nanti."
+            ) from e
+        raise
 
     details = {}
-    for item in client.dataset(run.default_dataset_id).iterate_items():
+    for item in client.dataset(_run_field(run, "default_dataset_id")).iterate_items():
         url = _fix_url(item.get("url") or "")
         item_id = str(item.get("itemId") or "")
         shop_id = str(item.get("shopId") or "")
@@ -310,9 +383,11 @@ def _step2_detail_with_reviews(product_urls: list, max_reviews: int = 5) -> tupl
 
     reviews = []
     try:
-        run_info = client.run(run.id).get()
+        run_info = client.run(_run_field(run, "id")).get()
         run_dict = run_info.model_dump() if hasattr(run_info, 'model_dump') else dict(run_info)
-        storage = run_dict.get("storage_ids", {}).get("datasets", {})
+        storage = run_dict.get("storage_ids") or run_dict.get("storageIds") or {}
+        if isinstance(storage, dict):
+            storage = storage.get("datasets") or storage.get("Datasets") or {}
         print(f"[ShopeeDetail] Storage datasets: {storage}")
         reviews_ds_id = storage.get("reviews")
         if reviews_ds_id:
@@ -362,7 +437,7 @@ def _step3_reviews(product_urls: list, max_reviews: int = 10) -> list:
             run = future.result(timeout=APIFY_TIMEOUT_SECONDS)
 
         reviews = []
-        for item in client.dataset(run.default_dataset_id).iterate_items():
+        for item in client.dataset(_run_field(run, "default_dataset_id")).iterate_items():
             if item.get("recordType") == "summary":
                 continue
             if item.get("error"):
@@ -373,6 +448,10 @@ def _step3_reviews(product_urls: list, max_reviews: int = 10) -> list:
         print(f"[ShopeeReviews] Got {len(reviews)} real reviews")
         return reviews
     except Exception as e:
+        err_msg = str(e)
+        if _is_quota_error(err_msg):
+            _blacklist_token(token, err_msg)
+            print(f"[ShopeeReviews] Token kuota habis, blacklist ...{token[-8:]}")
         print(f"[ShopeeReviews] Actor failed: {e}")
         return []
 

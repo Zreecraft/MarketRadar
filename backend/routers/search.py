@@ -184,6 +184,24 @@ async def search_products(
             "products": [], "metrics": {"total_products": 0, "avg_price": 0, "market_volume": "0", "top_velocity": "+0%"},
             "reviews": [], "error": str(e), "keyword": data.keyword,
         }
+
+    # STALE-AS-USUAL: scrape gagal/timeout -> tampilkan data lama bila ada (jujur)
+    if source in ("timeout", "error") and not result.get("products"):
+        from services.cache import get_cached_stale
+        stale, age_hours = get_cached_stale(cache_key)
+        if stale:
+            result = dict(stale)
+            result.setdefault("metrics", {"total_products": 0, "avg_price": 0, "market_volume": "0", "top_velocity": "+0%"})
+            result["error"] = (
+                f"Data dari {age_hours:.0f} jam lalu (scrape segar gagal). "
+                "Kuota mungkin sedang habis — coba lagi nanti."
+            )
+            result["stale_age_hours"] = round(age_hours, 1)
+            source = "stale"
+            print(f"[Search] Fallback STALE {age_hours:.1f} jam untuk '{data.keyword}'")
+
+    if source == "stale":
+        print(f"[Search] Menampilkan data basi untuk '{data.keyword}': {result.get('error')}")
     print(f"[Search] Result: {len(result['products'])} produk")
 
     search_record = SearchHistory(
@@ -351,12 +369,29 @@ async def sync_search(
         print(f"[Sync] source={source}, {len(result.get('products', []))} produk")
     except asyncio.TimeoutError:
         print(f"[Sync] Timeout 180s for '{existing.keyword}'")
+        source = "timeout"
         result = {"products": [], "metrics": {"total_products": 0, "avg_price": 0, "market_volume": "0", "top_velocity": "+0%"},
                   "reviews": [], "error": "Sync timeout", "keyword": existing.keyword}
     except Exception as e:
         print(f"[Sync] Gateway error: {e}")
+        source = "error"
         result = {"products": [], "metrics": {"total_products": 0, "avg_price": 0, "market_volume": "0", "top_velocity": "+0%"},
                   "reviews": [], "error": str(e), "keyword": existing.keyword}
+
+    # STALE: sync gagal -> jangan hapus data lama; pakai cache basi sebagai "hasil" segar-gagal
+    if source in ("timeout", "error") and not result.get("products"):
+        from services.cache import get_cached_stale
+        stale, age_hours = get_cached_stale(sync_key)
+        if stale:
+            result = dict(stale)
+            result.setdefault("metrics", {"total_products": 0, "avg_price": 0, "market_volume": "0", "top_velocity": "+0%"})
+            result["error"] = (
+                f"Sync gagal, data dari {age_hours:.0f} jam lalu tetap dipertahankan. "
+                "Kuota mungkin sedang habis — coba lagi nanti."
+            )
+            result["stale_age_hours"] = round(age_hours, 1)
+            source = "stale"
+            print(f"[Sync] Fallback STALE {age_hours:.1f} jam untuk '{existing.keyword}'")
 
     if data and data.marketplace and data.marketplace != existing.marketplace:
         existing.marketplace = data.marketplace

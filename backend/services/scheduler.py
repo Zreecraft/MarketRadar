@@ -111,6 +111,18 @@ def auto_crawl_job():
                     mp = search.marketplace or "tokopedia"
                     crawl_key = make_cache_key(search.keyword, "default", mp, 10)
 
+                    # Hemat kuota: kalau budget Apify habis atau semua token mati,
+                    # jangan nembak actor Shopee yang pasti gagal. Lewati jujur.
+                    if mp == "shopee":
+                        from scraper.shopee_scraper import apify_budget_exhausted, _dead_tokens
+                        from config import APIFY_TOKENS
+                        if apify_budget_exhausted():
+                            print(f"[AutoCrawl]   SKIP '{search.keyword}' - budget Apify habis hari ini")
+                            continue
+                        if all(t in _dead_tokens for t in APIFY_TOKENS):
+                            print(f"[AutoCrawl]   SKIP '{search.keyword}' - semua token Apify kena blacklist")
+                            continue
+
                     def _produce_crawl(kw=search.keyword, market=mp):
                         return scrape_search(kw, 10, marketplace=market)
 

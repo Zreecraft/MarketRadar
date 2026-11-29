@@ -10,7 +10,9 @@ httpx==0.28.1
 bcrypt==4.2.1
 openpyxl==3.1.5
 beautifulsoup4==4.12.3
-apify-client>=3.0.0
+# NOTE: paksa 1.x — apify-client >=2 pakai 'impit' (.pyd unsigned) yang
+# diblokir Smart App Control Windows. 1.12.2 murni httpx (pure python).
+apify-client==1.12.2
 apscheduler>=3.10.0
 python-dotenv>=1.0.0
 slowapi>=0.1.9

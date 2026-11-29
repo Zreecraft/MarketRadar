@@ -64,6 +64,37 @@ def get_cached(cache_key: str, ttl_hours: Optional[float] = None) -> Optional[di
         db.close()
 
 
+def get_cached_stale(cache_key: str) -> tuple:
+    """
+    Ambil cache TANPA cek TTL (fallback saat scrape gagal/kuota habis).
+    Return: (result_dict, age_hours) atau (None, None).
+    Sengaja tidak memperpanjang usia cache — hanya membaca.
+    """
+    if not cache_key:
+        return None, None
+    db = _get_session()
+    try:
+        from models import ScrapeCache
+        row = db.query(ScrapeCache).filter(ScrapeCache.cache_key == cache_key).first()
+        if not row or not row.result_json:
+            return None, None
+        created = row.created_at
+        if created is None:
+            return None, None
+        if created.tzinfo is None:
+            created = created.replace(tzinfo=timezone.utc)
+        age = datetime.now(timezone.utc) - created
+        result = json.loads(row.result_json)
+        if not isinstance(result, dict) or not result.get("products"):
+            return None, None
+        return result, age.total_seconds() / 3600.0
+    except Exception as e:
+        print(f"[Cache] get_stale error: {e}")
+        return None, None
+    finally:
+        db.close()
+
+
 def set_cached(cache_key: str, result: dict, marketplace: str = "") -> None:
     """Simpan hasil scrape ke cache (upsert by key)."""
     if not cache_key or result is None:

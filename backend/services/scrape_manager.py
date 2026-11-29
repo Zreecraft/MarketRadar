@@ -68,7 +68,9 @@ def get_scrape(dedupe_key, marketplace, produce_fn, cache_key=None, read_cache=T
     read_cache  : False untuk jalur refresh (sync/auto-crawl) yang ingin data segar
                   (tetap MENULIS cache bila hasilnya valid)
 
-    Return: (result, source) dengan source di 'cache' | 'shared' | 'scraped'
+    Return: (result, source) dengan source di 'cache' | 'shared' | 'scraped' | 'stale'
+    'stale' = hasil cache kedaluwarsa dipakai karena scrape gagal (kuota/error) —
+              data tetap tampil, tapi wajib diberi label jujur di frontend.
     """
     # 1) CACHE keyword
     if cache_key and read_cache:
@@ -90,10 +92,39 @@ def get_scrape(dedupe_key, marketplace, produce_fn, cache_key=None, read_cache=T
         # Tunggu hasil dari yang sedang mengerjakan (tanpa menambah scrape)
         return fut.result(timeout=SCRAPE_QUEUE_TIMEOUT + 180), "shared"
 
+    def _stale_fallback(err_msg: str):
+        """Scrape gagal -> pakai cache basi bila ada. Return (result, 'stale') atau None."""
+        if not cache_key:
+            return None
+        from services.cache import get_cached_stale
+        stale, age_hours = get_cached_stale(cache_key)
+        if stale is None:
+            return None
+        stale = dict(stale)
+        stale.setdefault("metrics", {"total_products": 0, "avg_price": 0, "market_volume": "0", "top_velocity": "+0%"})
+        stale["error"] = (
+            f"Data dari {age_hours:.0f} jam lalu (scrape segar gagal: {err_msg}). "
+            "Kuota mungkin sedang habis — coba lagi nanti."
+        )
+        stale["stale_age_hours"] = round(age_hours, 1)
+        return stale, "stale"
+
     try:
         # 3) LIMITER per sumber + 4) SCRAPE
         with marketplace_limiter(marketplace):
             result = produce_fn()
+
+        # 4b) Hasil TAPI error (mis. semua token kuota habis -> 0 produk)
+        if (
+            isinstance(result, dict)
+            and not result.get("products")
+            and result.get("error")
+        ):
+            stale_res = _stale_fallback(str(result["error"]))
+            if stale_res:
+                fut.set_result(stale_res[0])
+                return stale_res
+
         # 5) SIMPAN cache (hanya hasil valid yang memuat produk)
         if cache_key and isinstance(result, dict) and result.get("products"):
             from services.cache import set_cached
@@ -101,6 +132,11 @@ def get_scrape(dedupe_key, marketplace, produce_fn, cache_key=None, read_cache=T
         fut.set_result(result)
         return result, "scraped"
     except Exception as e:
+        # Scrape meledak (kuota/timeout/dst) -> coba cache basi dulu sebelum menyerah
+        stale_res = _stale_fallback(str(e))
+        if stale_res:
+            fut.set_result(stale_res[0])
+            return stale_res
         fut.set_exception(e)
         raise
     finally:
