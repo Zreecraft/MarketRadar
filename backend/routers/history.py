@@ -60,11 +60,37 @@ async def get_search_detail(
         .all()
     )
 
-    # Auto re-scrape jika products kosong
+    # Auto re-scrape jika products kosong — PAKAI marketplace & limit tersimpan
+    # (dulu hardcoded 'tokopedia'/20 -> riwayat shopee/all bisa berubah jadi
+    # tokopedia semua). Juga lewat gerbang get_scrape (cache + dedupe + limiter).
     if len(products) == 0:
         print(f"[History] Products kosong untuk '{search.keyword}', re-scraping...")
         from scraper.adapter import scrape_products
-        result = await asyncio.to_thread(scrape_products, search.keyword, 20)
+        from services.cache import make_cache_key
+        from services.scrape_manager import get_scrape
+
+        mp = search.marketplace or "tokopedia"
+        stored_total = search.total_products or search.product_count or 0
+        per_source = (stored_total // 2) if mp == "all" else stored_total
+        limit = min(max(per_source, 1), 20) if per_source else 20
+        cache_key = make_cache_key(search.keyword, search.sort_by or "default", mp, limit)
+
+        def _produce():
+            return scrape_products(search.keyword, limit, marketplace=mp)
+
+        try:
+            result, _source = await asyncio.wait_for(
+                asyncio.to_thread(get_scrape, cache_key, mp, _produce, cache_key),
+                timeout=180,
+            )
+        except Exception as e:
+            print(f"[History] Re-scrape gagal: {e}")
+            result = {
+                "products": [],
+                "metrics": {"total_products": 0, "avg_price": 0, "market_volume": "0", "top_velocity": "+0%"},
+                "error": str(e),
+                "keyword": search.keyword,
+            }
 
         if result.get("products"):
             search.product_count = len(result["products"])
@@ -74,6 +100,7 @@ async def get_search_detail(
             search.top_velocity = result["metrics"]["top_velocity"]
 
             for p in result["products"]:
+                p_url = p.get("shopee_url") or ""
                 product = Product(
                     search_id=search.id,
                     name=p["name"],
@@ -85,6 +112,10 @@ async def get_search_detail(
                     image_url=p["image_url"],
                     shopee_url=p["shopee_url"],
                     velocity=p["velocity"],
+                    # label dari sumber asli (fallback tebak dari URL) — jangan
+                    # pernah pakai default 'tokopedia' buta untuk riwayat shopee/all
+                    marketplace=p.get("marketplace")
+                    or ("shopee" if "shopee" in p_url else "tokopedia"),
                 )
                 db.add(product)
             db.commit()

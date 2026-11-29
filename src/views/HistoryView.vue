@@ -306,7 +306,9 @@ const merging = ref(false)
 const syncProgress = ref('')
 const syncResult = ref(null)
 const selectedIds = ref([])
-const syncMarketplace = ref('all')
+// '' = "Marketplace Tersimpan": sync batch memakai marketplace masing-masing
+// riwayat (default 'all' dulu bikin semua riwayat ikut ke-flip jadi 'all')
+const syncMarketplace = ref('')
 
 const isAutoSyncEnabled = computed(() => {
   return searchStore.autoCrawlKeywords.some(kw => kw.auto_crawl)

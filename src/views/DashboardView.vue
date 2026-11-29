@@ -401,7 +401,9 @@ let refreshInterval = null
 
 const currentKeyword = computed(() => searchStore.currentSearch?.keyword || '')
 const selectedTimeFilter = ref('24h')
-const syncMarketplace = ref('all')
+// '' = "Tersimpan": sync memakai marketplace riwayat, BUKAN default 'all'
+// (dulu default 'all' bikin riwayat tokopedia ikut ke-flip & produk tercampur)
+const syncMarketplace = ref('')
 const selectedSegment = ref('all')
 const selectedMarketplace = ref('all')
 const productSearch = ref('')

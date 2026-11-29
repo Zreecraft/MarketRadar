@@ -1,4 +1,4 @@
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, field_validator
 from typing import Optional
 from datetime import datetime
 
@@ -184,6 +184,15 @@ class SearchApiResponse(BaseModel):
 
 class SyncRequest(BaseModel):
     marketplace: str = ""
+
+    @field_validator("marketplace")
+    @classmethod
+    def _valid_marketplace(cls, v: str) -> str:
+        """Hanya nilai yang dikenal — nilai aneh tidak boleh masuk ke sync."""
+        v = (v or "").strip().lower()
+        if v not in ("", "tokopedia", "shopee", "all"):
+            raise ValueError("marketplace harus tokopedia, shopee, all, atau kosong")
+        return v
 
 
 class SyncResponse(BaseModel):

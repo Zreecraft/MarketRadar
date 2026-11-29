@@ -351,8 +351,13 @@ async def sync_search(
         )
 
     sort_by = existing.sort_by or "default"
-    product_limit = existing.total_products or 10
     marketplace = (data.marketplace if data and data.marketplace else existing.marketplace) or "tokopedia"
+
+    # total_products 'all' = gabungan 2 sumber -> derive limit PER SUMBER,
+    # supaya sync tidak menggandakan jumlah produk (10+10 jadi 20+20).
+    stored_total = existing.total_products or existing.product_count or 0
+    per_source = (stored_total // 2) if marketplace == "all" else stored_total
+    product_limit = min(max(per_source, 1), 20) if per_source else 10
 
     print(f"[Sync] Re-scraping: {existing.keyword} (sort_by={sort_by}, marketplace={marketplace})")
     sync_key = make_cache_key(existing.keyword, sort_by, marketplace, product_limit)
@@ -416,7 +421,12 @@ async def sync_search(
     for p_data in result["products"]:
         url = p_data.get("shopee_url", "")
         scraped_urls.add(url)
-        product_marketplace = p_data.get("marketplace", marketplace)
+        # Label dari sumber data aslinya; fallback tebak dari URL supaya tidak
+        # pernah salah label (dulu fallback-nya 'all' -> produk Tokopedia bisa
+        # ber-label 'all' dan hilang dari filter "Tokopedia").
+        product_marketplace = p_data.get("marketplace") or (
+            "shopee" if "shopee" in (url or "") else "tokopedia"
+        )
 
         if url in existing_map:
             product = existing_map[url]
@@ -444,10 +454,35 @@ async def sync_search(
             ))
 
     if result["products"]:
+        # HAPUS hanya produk milik sumber yang BERHASIL di-scrape sync ini.
+        # - sync stale (scrape gagal)     -> tidak ada yang dihapus sama sekali
+        # - 'all' + satu sumber error     -> produk sumber gagal dipertahankan
+        # - sync sumber tunggal           -> hanya baris sumber itu yang di-mirror
+        # Dulu semua produk yang tidak ada di hasil ikut terhapus -> data
+        # marketplace tiba-tiba lenyap/timbul sepihak ("nggak balance").
+        if source == "stale":
+            covered = set()
+        elif marketplace == "all":
+            status_map = result.get("source_status") or {}
+            if status_map:
+                covered = {mp for mp, st in status_map.items() if st == "ok"}
+            else:
+                # fallback untuk cache lama tanpa status: sumber yang terwakili
+                covered = {(p.get("marketplace") or "tokopedia") for p in result["products"]}
+            covered &= {"tokopedia", "shopee"}
+        else:
+            covered = {marketplace}
+
+        removed = 0
         for p in existing_products:
+            if (p.marketplace or "tokopedia") not in covered:
+                continue  # sumber tidak ikut di-scrape / gagal -> data dipertahankan
             if p.shopee_url and p.shopee_url not in scraped_urls:
                 db.query(Review).filter(Review.product_id == p.id).delete()
                 db.delete(p)
+                removed += 1
+        print(f"[Sync] Hapus {removed} produk lama (covered={sorted(covered) or 'tidak ada'}), "
+              f"pertahankan {len(existing_products) - removed}")
     else:
         print(f"[Sync] Scrape returned 0 products, keeping {len(existing_products)} existing products")
 
@@ -456,11 +491,27 @@ async def sync_search(
     search_record = db.query(SearchHistory).filter(SearchHistory.id == existing.id).first()
     products_after = db.query(Product).filter(Product.search_id == existing.id).all()
     search_record.product_count = len(products_after)
-    if result["products"]:
-        search_record.total_products = result["metrics"]["total_products"]
-        search_record.avg_price = result["metrics"]["avg_price"]
-        search_record.market_volume = result["metrics"]["market_volume"]
-        search_record.top_velocity = result["metrics"]["top_velocity"]
+    if products_after:
+        # Hitung ulang dari DB: baris tersimpan kini bisa LEBIH BANYAK dari
+        # hasil scrape (produk sumber yang gagal ikut dipertahankan), jadi angka
+        # harus mencerminkan data yang benar-benar tampil — bukan scrape mentah.
+        total_sold = sum(p.sold_count or 0 for p in products_after)
+        prices = [p.price for p in products_after if p.price and p.price > 0]
+        avg_price = sum(prices) // len(prices) if prices else 0
+        n_topo = sum(1 for p in products_after if (p.marketplace or "tokopedia") == "tokopedia")
+        n_shopee = sum(1 for p in products_after if (p.marketplace or "") == "shopee")
+        search_record.total_products = len(products_after)
+        search_record.avg_price = avg_price
+        search_record.market_volume = str(total_sold)
+        search_record.top_velocity = result["metrics"].get("top_velocity", search_record.top_velocity)
+        result["metrics"] = {
+            **result["metrics"],
+            "total_products": len(products_after),
+            "avg_price": avg_price,
+            "market_volume": str(total_sold),
+            "total_tokopedia": n_topo,
+            "total_shopee": n_shopee,
+        }
     db.commit()
 
     if marketplace == "tokopedia":

@@ -136,6 +136,14 @@ def _scrape_all_marketplaces(keyword: str, limit: int, sort_by: str) -> dict:
     topo = results.get("tokopedia", {"products": [], "metrics": {}})
     shopee = results.get("shopee", {"products": [], "metrics": {}})
 
+    # Status per sumber: "ok" bila tanpa error, "error" bila gagal/kosong.
+    # Dibaca sync untuk menentukan sumber mana yang boleh jadi acuan hapus
+    # produk lama — sumber yang GAGAL tidak boleh menghapus data lamanya.
+    source_status = {
+        mp: ("ok" if not r.get("error") else "error")
+        for mp, r in results.items()
+    }
+
     all_products = topo.get("products", []) + shopee.get("products", [])
     all_reviews = shopee.get("reviews", [])
 
@@ -145,6 +153,7 @@ def _scrape_all_marketplaces(keyword: str, limit: int, sort_by: str) -> dict:
             "metrics": {"total_products": 0, "avg_price": 0, "market_volume": "0", "top_velocity": "+0%"},
             "error": "Tidak ada produk ditemukan dari kedua marketplace",
             "keyword": keyword,
+            "source_status": source_status,
         }
 
     total_sold = sum(p.get("sold_count", 0) or 0 for p in all_products)
@@ -174,6 +183,7 @@ def _scrape_all_marketplaces(keyword: str, limit: int, sort_by: str) -> dict:
         "reviews": all_reviews,
         "error": "; ".join(errors) if errors else None,
         "keyword": keyword,
+        "source_status": source_status,
     }
 
 
