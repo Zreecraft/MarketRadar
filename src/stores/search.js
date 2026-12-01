@@ -76,6 +76,7 @@ export const useSearchStore = defineStore('search', () => {
   async function openSearch(searchId) {
     isLoading.value = true
     error.value = null
+    scraperError.value = null
     try {
       const res = await api.get(`/history/${searchId}`)
       currentSearch.value = {
@@ -138,6 +139,7 @@ export const useSearchStore = defineStore('search', () => {
       currentProducts.value = res.data.products
       currentMetrics.value = res.data.metrics
       currentChartData.value = res.data.chart_data
+      scraperError.value = res.data.scraper_error || null
       lastSyncTime.value = new Date().toISOString()
       await fetchHistory()
       return res.data

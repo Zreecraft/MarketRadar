@@ -49,20 +49,37 @@
       </div>
 
       <!-- Empty State - No Data at All -->
-      <div v-if="!hasData" class="bg-bg-card rounded-xl border border-border-light p-16 text-center">
-        <div class="w-20 h-20 mx-auto mb-6 bg-gray-100 rounded-2xl flex items-center justify-center">
-          <svg class="w-10 h-10 text-text-muted" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+      <div v-if="!hasData" class="bg-bg-card rounded-xl border border-border-light p-12 md:p-16 text-center">
+        <div class="w-20 h-20 mx-auto mb-6 rounded-2xl flex items-center justify-center"
+          :class="(searchStore.scraperError || searchStore.error) ? 'bg-red-50' : 'bg-gray-100'">
+          <svg v-if="searchStore.scraperError || searchStore.error" class="w-10 h-10 text-danger" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+          </svg>
+          <svg v-else class="w-10 h-10 text-text-muted" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
           </svg>
         </div>
-        <h3 class="text-xl font-bold text-primary mb-2">Data Belum Tersedia</h3>
-        <p class="text-text-secondary mb-8 max-w-md mx-auto">Tidak ada data analisis untuk ditampilkan. Mulai pencarian produk dari halaman Beranda.</p>
-        <router-link to="/" class="inline-flex items-center gap-2 px-6 py-3 bg-accent hover:bg-accent-hover text-white font-semibold rounded-xl transition-all shadow-sm hover:shadow-md">
-          Mulai Analisis Produk
-          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3" />
-          </svg>
-        </router-link>
+        <h3 class="text-xl font-bold text-primary mb-2">
+          {{ (searchStore.scraperError || searchStore.error) ? 'Gagal Mengambil Data Marketplace' : 'Data Belum Tersedia' }}
+        </h3>
+        <p class="text-text-secondary mb-6 max-w-lg mx-auto text-sm">
+          {{ searchStore.scraperError || searchStore.error || 'Tidak ada data analisis untuk ditampilkan. Mulai pencarian produk dari halaman Beranda.' }}
+        </p>
+        <div class="flex flex-wrap items-center justify-center gap-3">
+          <button
+            v-if="currentKeyword && searchStore.currentSearch?.marketplace !== 'tokopedia'"
+            @click="retryViaTokopedia"
+            class="inline-flex items-center gap-2 px-6 py-3 bg-accent hover:bg-accent-hover text-white font-semibold rounded-xl transition-all shadow-sm hover:shadow-md"
+          >
+            Coba via Tokopedia
+          </button>
+          <router-link to="/" class="inline-flex items-center gap-2 px-6 py-3 bg-white border border-border-color hover:bg-gray-50 text-primary font-semibold rounded-xl transition-all">
+            Mulai Analisis Baru
+            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3" />
+            </svg>
+          </router-link>
+        </div>
       </div>
 
       <!-- Dashboard Content -->
@@ -140,7 +157,7 @@
             <span v-if="lastRefresh" class="text-xs text-text-muted ml-1">{{ lastRefresh }}</span>
           </div>
           <button
-            v-if="!searchStore.isMerged"
+            v-if="!searchStore.isMerged && searchStore.currentSearch?.id"
             @click="handleSync"
             :disabled="searchStore.isSyncing"
             class="inline-flex items-center gap-2 px-4 py-2 bg-accent hover:bg-accent-hover text-white text-sm font-semibold rounded-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-sm hover:shadow-md"
@@ -155,7 +172,7 @@
             {{ searchStore.isSyncing ? 'Syncing...' : 'Sync Data' }}
           </button>
           <select
-            v-if="!searchStore.isMerged"
+            v-if="!searchStore.isMerged && searchStore.currentSearch?.id"
             v-model="syncMarketplace"
             class="px-2 py-2 bg-[#F8F9FA] border border-border-color rounded-lg text-xs text-primary focus:ring-2 focus:ring-accent outline-none cursor-pointer"
           >
@@ -243,7 +260,9 @@
             <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
           </svg>
           <div class="text-sm">
-            <p class="font-semibold text-amber-800">Data mungkin sudah usang</p>
+            <p class="font-semibold text-amber-800">
+              {{ searchStore.scraperError.includes('jam lalu') ? 'Data mungkin sudah usang' : 'Peringatan Sumber Marketplace' }}
+            </p>
             <p class="text-amber-700 mt-0.5">{{ searchStore.scraperError }}</p>
           </div>
         </div>
@@ -378,6 +397,13 @@
     <footer class="pt-6 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] text-center text-xs text-text-muted border-t border-border-light bg-bg-card">
       <p>&copy; 2024 MarketRadar. All rights reserved.</p>
     </footer>
+
+    <ToastNotification
+      :show="toastShow"
+      :message="toastMessage"
+      :type="toastType"
+      @dismiss="toastShow = false"
+    />
   </div>
 </template>
 
@@ -386,6 +412,7 @@ import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { Chart, registerables } from 'chart.js'
 import AppHeader from '../components/layout/AppHeader.vue'
+import ToastNotification from '../components/ToastNotification.vue'
 import { useSearchStore } from '../stores/search'
 import { proxyImageUrl } from '../services/api'
 
@@ -485,9 +512,28 @@ const marketplaceLabel = computed(() => {
   return 'Tokopedia'
 })
 
-const hasData = computed(() => searchStore.currentProducts.length > 0 || searchStore.currentMetrics !== null)
+const hasData = computed(() => searchStore.currentProducts.length > 0)
 const hasChartData = computed(() => searchStore.currentChartData.length > 0)
 const noProducts = computed(() => searchStore.currentProducts.length === 0 && searchStore.currentMetrics !== null)
+
+const toastShow = ref(false)
+const toastMessage = ref('')
+const toastType = ref('success')
+const showToast = (msg, type = 'success') => {
+  toastMessage.value = msg
+  toastType.value = type
+  toastShow.value = true
+}
+
+const retryViaTokopedia = () => {
+  if (!currentKeyword.value) return
+  searchStore.setCurrentSearch({
+    ...(searchStore.currentSearch || {}),
+    keyword: currentKeyword.value,
+    marketplace: 'tokopedia',
+  })
+  router.push('/loading')
+}
 
 const maxPrice = computed(() => {
   const prices = searchStore.currentProducts.map(p => p.price || 0).filter(p => p > 0)
@@ -545,10 +591,16 @@ const updateLastRefresh = () => {
 const handleSync = async () => {
   if (!searchStore.currentSearch?.id) return
   try {
-    await searchStore.syncSearch(searchStore.currentSearch.id, syncMarketplace.value)
+    const res = await searchStore.syncSearch(searchStore.currentSearch.id, syncMarketplace.value)
     updateLastRefresh()
+    if (res?.scraper_error) {
+      showToast(`Sync selesai dengan catatan: ${res.scraper_error}`, 'error')
+    } else {
+      showToast('Data berhasil disinkronkan!', 'success')
+    }
   } catch (e) {
-    alert('Gagal sync data. Coba lagi.')
+    const msg = e.response?.data?.detail || 'Gagal sync data. Coba lagi nanti.'
+    showToast(msg, 'error')
   }
 }
 
@@ -847,7 +899,7 @@ const stopAutoRefresh = () => {
 }
 
 onMounted(async () => {
-  if (!hasData.value) {
+  if (!hasData.value && !searchStore.scraperError && !searchStore.error) {
     await searchStore.fetchHistory()
     if (searchStore.searchHistory.length > 0) {
       await searchStore.openSearch(searchStore.searchHistory[0].id)

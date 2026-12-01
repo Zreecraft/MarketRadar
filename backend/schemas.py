@@ -277,6 +277,7 @@ class SyncResponse(BaseModel):
     chart_data: list[ChartDataPoint]
     synced_at: str
     message: str
+    scraper_error: str | None = None
 
 
 class AutoCrawlKeywordItem(BaseModel):

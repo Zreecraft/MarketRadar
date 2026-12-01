@@ -208,6 +208,21 @@ async def search_products(
                 scraper_error=str(err_val) if err_val is not None else "Scrape gagal, menampilkan data tersimpan sebelumnya",
             )
 
+    # Jika scrape gagal (0 produk) dan tidak ada data lama, jangan simpan baris 0 produk ke riwayat
+    if not result.get("products"):
+        err_val = result.get("error")
+        metrics_dict: dict[str, Any] = result.get("metrics") or {
+            "total_products": 0, "avg_price": 0, "market_volume": "0", "top_velocity": "+0%"
+        }
+        return SearchApiResponse(
+            search_id=0,
+            keyword=data.keyword,
+            products=[],
+            metrics=MetricsResponse(**metrics_dict),
+            chart_data=[],
+            scraper_error=str(err_val) if err_val is not None else "Tidak ada produk ditemukan dari marketplace.",
+        )
+
     if existing:
         existing.sort_by = data.sort_by
         existing.marketplace = marketplace
@@ -425,6 +440,7 @@ async def sync_search(
     synced_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
     sync_metrics: dict[str, Any] = result.get("metrics") or {}
+    err_val = result.get("error")
     return SyncResponse(
         search_id=int(getattr(existing, "id")),
         keyword=str(getattr(existing, "keyword") or ""),
@@ -433,6 +449,7 @@ async def sync_search(
         chart_data=chart_data,
         synced_at=synced_at,
         message=f"Berhasil sync {len(products)} produk + rating",
+        scraper_error=str(err_val) if err_val is not None else None,
     )
 
 
