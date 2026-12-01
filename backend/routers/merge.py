@@ -169,6 +169,8 @@ def export_merged_excel(
     avg_price = sum(prices) // len(prices) if prices else 0
     ratings = [p.rating for p in merged_products if p.rating and p.rating > 0]
     avg_rating = sum(ratings) / len(ratings) if ratings else 0
+    velocities = [p.velocity for p in merged_products if p.velocity and p.velocity != "0%/jam"]
+    top_velocity = velocities[0] if velocities else "0%/jam"
     unique_shops = set(p.shop_name for p in merged_products if p.shop_name)
 
     budget = [p for p in merged_products if (p.price or 0) < 150000]
