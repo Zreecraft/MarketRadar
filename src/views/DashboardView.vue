@@ -60,10 +60,10 @@
           </svg>
         </div>
         <h3 class="text-xl font-bold text-primary mb-2">
-          {{ (searchStore.scraperError || searchStore.error) ? 'Gagal Mengambil Data Marketplace' : 'Data Belum Tersedia' }}
+          {{ friendlyScraperError ? 'Data Belum Bisa Dimuat' : 'Data Belum Tersedia' }}
         </h3>
         <p class="text-text-secondary mb-6 max-w-lg mx-auto text-sm">
-          {{ searchStore.scraperError || searchStore.error || 'Tidak ada data analisis untuk ditampilkan. Mulai pencarian produk dari halaman Beranda.' }}
+          {{ friendlyScraperError || 'Tidak ada data analisis untuk ditampilkan. Mulai pencarian produk dari halaman Beranda.' }}
         </p>
         <div class="flex flex-wrap items-center justify-center gap-3">
           <button
@@ -261,9 +261,9 @@
           </svg>
           <div class="text-sm">
             <p class="font-semibold text-amber-800">
-              {{ searchStore.scraperError.includes('jam lalu') ? 'Data mungkin sudah usang' : 'Peringatan Sumber Marketplace' }}
+              {{ searchStore.scraperError.includes('jam lalu') ? 'Menampilkan Data Tersimpan' : 'Informasi Sumber Data' }}
             </p>
-            <p class="text-amber-700 mt-0.5">{{ searchStore.scraperError }}</p>
+            <p class="text-amber-700 mt-0.5">{{ friendlyScraperError }}</p>
           </div>
         </div>
 
@@ -413,7 +413,7 @@ import { useRouter } from 'vue-router'
 import { Chart, registerables } from 'chart.js'
 import AppHeader from '../components/layout/AppHeader.vue'
 import ToastNotification from '../components/ToastNotification.vue'
-import { useSearchStore } from '../stores/search'
+import { useSearchStore, formatFriendlyError } from '../stores/search'
 import { proxyImageUrl } from '../services/api'
 
 Chart.register(...registerables)
@@ -513,6 +513,7 @@ const marketplaceLabel = computed(() => {
 })
 
 const hasData = computed(() => searchStore.currentProducts.length > 0)
+const friendlyScraperError = computed(() => formatFriendlyError(searchStore.scraperError || searchStore.error))
 const hasChartData = computed(() => searchStore.currentChartData.length > 0)
 const noProducts = computed(() => searchStore.currentProducts.length === 0 && searchStore.currentMetrics !== null)
 
@@ -594,7 +595,7 @@ const handleSync = async () => {
     const res = await searchStore.syncSearch(searchStore.currentSearch.id, syncMarketplace.value)
     updateLastRefresh()
     if (res?.scraper_error) {
-      showToast(`Sync selesai dengan catatan: ${res.scraper_error}`, 'error')
+      showToast(formatFriendlyError(res.scraper_error), 'error')
     } else {
       showToast('Data berhasil disinkronkan!', 'success')
     }

@@ -12,7 +12,7 @@
         <svg v-else class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
           <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
         </svg>
-        {{ crawlError ? 'Crawling Gagal / Dibatasi' : partialWarning ? 'Sebagian Marketplace Dibatasi' : 'Inisialisasi Sistem Analisis' }}
+        {{ crawlError ? 'Data Belum Dapat Diambil' : partialWarning ? 'Sebagian Data Berhasil Dimuat' : 'Menganalisis Pasar...' }}
       </div>
 
       <div class="text-center max-w-lg">
@@ -31,33 +31,34 @@
         <h2 class="text-2xl font-bold text-primary mb-3">{{ currentStatus }}</h2>
         <p class="text-text-secondary mb-6">{{ currentSubstatus }}</p>
 
-        <!-- Notifikasi jelas saat crawling gagal / terblokir -->
-        <div v-if="crawlError" class="mb-8 rounded-xl border border-red-200 bg-red-50 p-4 text-left">
-          <p class="text-sm font-semibold text-red-800 mb-1">Tidak dapat mengambil data dari marketplace</p>
-          <p class="text-xs text-red-700 leading-relaxed mb-4">{{ crawlError }}</p>
+        <!-- Notifikasi jelas saat gagal / terblokir -->
+        <div v-if="crawlError" class="mb-8 rounded-xl border border-red-200 bg-red-50 p-5 text-left">
+          <p class="text-sm font-semibold text-red-800 mb-1.5">Ada kendala saat mengambil data</p>
+          <p class="text-sm text-red-700 leading-relaxed mb-4">{{ crawlError }}</p>
           <div class="flex flex-wrap items-center gap-3">
             <button
               v-if="mp !== 'tokopedia'"
               @click="retryWithTokopedia"
-              class="px-4 py-2 bg-accent hover:bg-accent-hover text-white text-xs font-semibold rounded-lg transition-all"
+              class="px-4 py-2.5 bg-accent hover:bg-accent-hover text-white text-xs font-semibold rounded-lg transition-all shadow-sm"
             >
-              Coba Lagi via Tokopedia
+              Coba Cari di Tokopedia
             </button>
             <button
               @click="router.push('/')"
-              class="px-4 py-2 bg-white border border-red-200 hover:bg-red-100 text-red-700 text-xs font-semibold rounded-lg transition-all"
+              class="px-4 py-2.5 bg-white border border-red-200 hover:bg-red-100 text-red-700 text-xs font-semibold rounded-lg transition-all"
             >
-              Kembali ke Beranda
+              Cari Kata Kunci Lain
             </button>
           </div>
         </div>
 
-        <!-- Notifikasi peringatan saat salah satu marketplace diblokir (mis. Shopee 403 di mode all) -->
+        <!-- Notifikasi peringatan saat salah satu marketplace diblokir (mis. Shopee di mode campuran) -->
         <div v-else-if="partialWarning" class="mb-8 rounded-xl border border-amber-200 bg-amber-50 p-4 text-left">
-          <p class="text-sm font-semibold text-amber-800 mb-1">Peringatan Sumber Marketplace</p>
+          <p class="text-sm font-semibold text-amber-800 mb-1">Informasi Pengambilan Data</p>
           <p class="text-xs text-amber-700 leading-relaxed">{{ partialWarning }}</p>
         </div>
 
+        <template v-if="!crawlError">
         <div class="w-full max-w-md mx-auto mb-8">
           <div class="flex justify-between text-sm mb-2">
             <span class="text-accent font-medium">{{ progress }}%</span>
@@ -96,6 +97,7 @@
             </p>
           </div>
         </div>
+        </template>
       </div>
     </main>
 
@@ -109,7 +111,7 @@
 import { ref, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import AppHeader from '../components/layout/AppHeader.vue'
-import { useSearchStore } from '../stores/search'
+import { useSearchStore, formatFriendlyError } from '../stores/search'
 
 const router = useRouter()
 const searchStore = useSearchStore()
@@ -156,10 +158,10 @@ const runCrawl = async (targetMp) => {
 
   const mpLabel = isAll.value ? 'Tokopedia & Shopee' : (targetMp === 'shopee' ? 'Shopee' : 'Tokopedia')
   platforms.value[0].status = 'active'
-  currentStatus.value = `Scraping ${mpLabel} untuk "${keyword}"...`
+  currentStatus.value = `Mencari "${keyword}" di ${mpLabel}...`
   currentSubstatus.value = targetMp === 'tokopedia'
-    ? 'Mengambil data real-time dari Tokopedia (~10 detik)'
-    : 'Sedang mengambil data real-time dari marketplace (~15–30 detik)'
+    ? 'Sedang mengumpulkan data produk terbaru (~10 detik)'
+    : 'Sedang mengumpulkan data produk terbaru (~15–30 detik)'
 
   let searchData = null
   let requestError = ''
@@ -172,19 +174,20 @@ const runCrawl = async (targetMp) => {
       targetMp
     )
   } catch (e) {
-    requestError = e.response?.data?.detail || e.message || 'Gagal terhubung ke server backend.'
+    requestError = e.response?.data?.detail || e.message || 'Gagal terhubung ke server.'
     console.error('[Loading] Search error:', e)
   }
 
   const productCount = searchData?.products?.length || 0
-  const errMsg = searchData?.scraper_error || requestError || ''
+  const rawErrMsg = searchData?.scraper_error || requestError || ''
+  const friendlyErr = formatFriendlyError(rawErrMsg)
 
   if (productCount === 0) {
     progress.value = 100
     platforms.value[0].status = 'pending'
-    currentStatus.value = `Gagal mengambil data "${keyword}"`
-    currentSubstatus.value = `${mpLabel} tidak mengembalikan produk atau sedang membatasi akses.`
-    crawlError.value = errMsg || 'Marketplace tidak merespons atau kata kunci tidak memiliki produk.'
+    currentStatus.value = `Data "${keyword}" belum bisa dimuat`
+    currentSubstatus.value = `${mpLabel} tidak mengembalikan hasil untuk pencarian ini.`
+    crawlError.value = friendlyErr || 'Produk tidak ditemukan atau marketplace sedang sibuk. Silakan coba lagi.'
     return
   }
 
@@ -196,17 +199,17 @@ const runCrawl = async (targetMp) => {
     platforms.value[1].status = 'active'
   }
 
-  if (errMsg) {
-    partialWarning.value = errMsg
-    currentStatus.value = 'Sebagian data berhasil diambil'
-    currentSubstatus.value = 'Menampilkan data marketplace yang berhasil masuk...'
+  if (friendlyErr) {
+    partialWarning.value = friendlyErr
+    currentStatus.value = 'Sebagian data berhasil dimuat'
+    currentSubstatus.value = 'Menampilkan hasil produk yang tersedia...'
   } else {
     currentStatus.value = 'Data berhasil diambil!'
     currentSubstatus.value = 'Memproses data produk...'
   }
   progress.value = 60
 
-  await new Promise(r => setTimeout(r, errMsg ? 1400 : 800))
+  await new Promise(r => setTimeout(r, friendlyErr ? 1400 : 800))
 
   const apifyIdx = isAll.value ? 2 : 1
   const dashIdx = isAll.value ? 3 : 2

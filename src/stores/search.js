@@ -2,6 +2,38 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import api from '../services/api'
 
+export function formatFriendlyError(rawMsg) {
+  if (!rawMsg) return ''
+  const msg = String(rawMsg)
+  const lower = msg.toLowerCase()
+
+  if (lower.includes('jam lalu')) {
+    return 'Koneksi ke marketplace sedang terkendala, sehingga data yang tampil adalah data tersimpan sebelumnya.'
+  }
+  if (lower.includes('tokopedia:') && lower.includes('shopee:')) {
+    return 'Data Tokopedia dan Shopee sedang tidak dapat diambil saat ini. Silakan coba beberapa saat lagi.'
+  }
+  if (lower.includes('shopee:') && (lower.includes('403') || lower.includes('90309999') || lower.includes('menolak') || lower.includes('tidak ada produk') || lower.includes('kuota'))) {
+    return 'Data Tokopedia berhasil dimuat. Data Shopee sementara tidak tersedia karena sedang dibatasi oleh sistem Shopee.'
+  }
+  if (lower.includes('403') || lower.includes('90309999') || lower.includes('menolak akses')) {
+    return 'Shopee sedang membatasi akses otomatis saat ini sehingga data Shopee belum bisa diambil. Gunakan Tokopedia untuk hasil yang lebih stabil.'
+  }
+  if (lower.includes('kuota') || lower.includes('monthly') || lower.includes('limit')) {
+    return 'Batas layanan pengambilan data Shopee sedang penuh. Silakan coba lagi nanti atau gunakan Tokopedia.'
+  }
+  if (lower.includes('timeout') || lower.includes('3 menit')) {
+    return 'Proses pengambilan data terlalu lama karena marketplace sedang sibuk. Silakan coba lagi sebentar.'
+  }
+  if (lower.includes('tidak ada produk') || lower.includes('totaldata=0')) {
+    return 'Produk untuk kata kunci tersebut tidak ditemukan. Periksa kembali ejaan atau coba kata kunci yang lebih umum.'
+  }
+  if (lower.includes('terlalu banyak pencarian') || lower.includes('ramai')) {
+    return msg
+  }
+  return 'Terjadi kendala saat mengambil data dari marketplace. Silakan coba lagi beberapa saat lagi.'
+}
+
 export const useSearchStore = defineStore('search', () => {
   const searchHistory = ref([])
   const currentSearch = ref(null)
