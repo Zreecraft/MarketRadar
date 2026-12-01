@@ -112,6 +112,7 @@ def apply_scrape_to_search(db, search, result: dict, marketplace: str, source: s
               f"pertahankan {len(existing_products)} produk lama")
 
     # 4) Metrics dihitung ulang dari DB (bukan scrape mentah)
+    db.flush()
     products_after = db.query(Product).filter(Product.search_id == search.id).all()
     search.product_count = len(products_after)
 
