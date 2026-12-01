@@ -115,8 +115,8 @@
                 v-model="marketplace"
                 class="block w-full pl-10 pr-10 py-2.5 bg-[#F8F9FA] border border-border-color rounded-xl text-sm text-primary appearance-none focus:ring-2 focus:ring-accent focus:border-accent focus:bg-white transition-all outline-none cursor-pointer"
               >
-                <option value="tokopedia">Tokopedia</option>
-                <option value="shopee">Shopee</option>
+                <option value="tokopedia">Tokopedia (Stabil)</option>
+                <option value="shopee">Shopee (Beta - Sering Dibatasi)</option>
                 <option value="all">Semua Marketplace</option>
               </select>
               <div class="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none">

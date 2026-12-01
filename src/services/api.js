@@ -1,8 +1,10 @@
 import axios from 'axios'
 import { backendStatus } from './backendStatus'
 
+export const API_BASE_URL = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '')
+
 const api = axios.create({
-  baseURL: 'http://localhost:8000/api',
+  baseURL: API_BASE_URL,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -43,14 +45,14 @@ api.interceptors.response.use(
 
 export function proxyImageUrl(url) {
   if (!url || url.startsWith('data:') || url.startsWith('blob:')) return url
-  return `http://localhost:8000/api/proxy-image?url=${encodeURIComponent(url)}`
+  return `${API_BASE_URL}/proxy-image?url=${encodeURIComponent(url)}`
 }
 
 export default api
 
 export async function downloadExcel(searchId, filename) {
   const token = localStorage.getItem('token')
-  const response = await fetch(`http://localhost:8000/api/export/${searchId}`, {
+  const response = await fetch(`${API_BASE_URL}/export/${searchId}`, {
     headers: {
       'Authorization': `Bearer ${token}`,
     },
