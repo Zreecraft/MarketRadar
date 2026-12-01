@@ -213,8 +213,10 @@ def build_search_chart_data(db, keyword: str, marketplace: str, products: list) 
         all_reviews.append({"created_at": r.created_at.isoformat() if r.created_at else ""})
     review_chart = generate_chart_data_from_reviews(all_reviews, keyword)
 
-    combined = combine_chart_data(snapshot_chart, review_chart) if (snapshot_chart or review_chart) else []
-    if len(combined) >= 5:
+    # Pakai data snapshot asli hanya jika sudah terkumpul >= 5 hari snapshot;
+    # jika belum (keyword baru / review tersebar lintas tahun), tampilkan kurva 30 hari.
+    if len(snapshot_chart) >= 5:
+        combined = combine_chart_data(snapshot_chart, review_chart)
         return [ChartDataPoint(**d) for d in combined]
 
     try:
