@@ -1,6 +1,9 @@
-from pydantic import BaseModel, EmailStr, field_validator
+import re
+from pydantic import BaseModel, field_validator
 from typing import Optional
 from datetime import datetime
+
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 class UserRegister(BaseModel):
@@ -8,10 +11,38 @@ class UserRegister(BaseModel):
     name: str
     password: str
 
+    @field_validator("email")
+    @classmethod
+    def _valid_email(cls, v: str) -> str:
+        v = (v or "").strip().lower()
+        if not _EMAIL_RE.match(v) or len(v) > 255:
+            raise ValueError("Format email tidak valid")
+        return v
+
+    @field_validator("name")
+    @classmethod
+    def _valid_name(cls, v: str) -> str:
+        v = (v or "").strip()
+        if len(v) < 2 or len(v) > 100:
+            raise ValueError("Nama harus antara 2 hingga 100 karakter")
+        return v
+
+    @field_validator("password")
+    @classmethod
+    def _valid_password(cls, v: str) -> str:
+        if not v or len(v) < 8 or len(v) > 128:
+            raise ValueError("Kata sandi minimal 8 karakter dan maksimal 128 karakter")
+        return v
+
 
 class UserLogin(BaseModel):
     email: str
     password: str
+
+    @field_validator("email")
+    @classmethod
+    def _normalize_email(cls, v: str) -> str:
+        return (v or "").strip().lower()
 
 
 class UserResponse(BaseModel):
@@ -37,6 +68,40 @@ class SearchRequest(BaseModel):
     product_limit: int = 10
     review_limit: int = 10
     marketplace: str = "tokopedia"
+
+    @field_validator("keyword")
+    @classmethod
+    def _valid_keyword(cls, v: str) -> str:
+        v = (v or "").strip()
+        if not v or len(v) > 120:
+            raise ValueError("Kata kunci harus 1 hingga 120 karakter")
+        return v
+
+    @field_validator("marketplace")
+    @classmethod
+    def _valid_mp(cls, v: str) -> str:
+        v = (v or "tokopedia").strip().lower()
+        if v not in ("tokopedia", "shopee", "all"):
+            raise ValueError("Marketplace tidak valid")
+        return v
+
+    @field_validator("sort_by")
+    @classmethod
+    def _valid_sort(cls, v: str) -> str:
+        v = (v or "default").strip()
+        if v not in ("default", "8", "5", "best"):
+            raise ValueError("Opsi sortir tidak valid")
+        return v
+
+    @field_validator("product_limit")
+    @classmethod
+    def _valid_prod_limit(cls, v: int) -> int:
+        return max(1, min(int(v or 10), 20))
+
+    @field_validator("review_limit")
+    @classmethod
+    def _valid_rev_limit(cls, v: int) -> int:
+        return max(1, min(int(v or 10), 40))
 
 
 class MetricsResponse(BaseModel):

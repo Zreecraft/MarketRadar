@@ -1,16 +1,33 @@
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Query
+from collections import OrderedDict
+import ipaddress
+import os
+import socket
+from urllib.parse import urlsplit
+from fastapi import FastAPI, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
-import os
 import httpx
+from slowapi import _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
 from database import engine, Base
 from models import User, SearchHistory, Product, Review, ProductSnapshot
 from routers import auth, search, history, products, reports, export, admin, merge
+from services.ratelimit import limiter
 from services.scheduler import init_scheduler, shutdown_scheduler
 
-_image_cache = {}
+_image_cache: OrderedDict[str, dict] = OrderedDict()
+MAX_IMAGE_CACHE = 200
+MAX_IMAGE_BYTES = 5 * 1024 * 1024
+ALLOWED_IMAGE_HOSTS = (
+    "tokopedia.net",
+    "tokopedia-static.net",
+    "tokopedia.com",
+    "susercontent.com",
+    "shopee.co.id",
+    "images.unsplash.com",
+)
 
 Base.metadata.create_all(bind=engine)
 
@@ -22,12 +39,19 @@ async def lifespan(app):
     shutdown_scheduler()
 
 
+_enable_docs = os.getenv("ENABLE_DOCS", "true").lower() == "true"
+
 app = FastAPI(
     title="MarketRadar API",
     description="Backend API untuk MarketRadar - Platform Intelijen Pasar",
     version="1.0.0",
     lifespan=lifespan,
+    docs_url="/docs" if _enable_docs else None,
+    redoc_url="/redoc" if _enable_docs else None,
+    openapi_url="/openapi.json" if _enable_docs else None,
 )
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 _default_origins = [
     "http://localhost:5173",
@@ -49,6 +73,15 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    return response
 
 app.include_router(auth.router)
 app.include_router(search.router)
@@ -79,36 +112,81 @@ def health():
     return {"status": "ok"}
 
 
+def _is_safe_image_url(raw_url: str) -> bool:
+    """Validasi URL gambar terhadap allowlist host marketplace + cegah SSRF ke IP privat."""
+    try:
+        parsed = urlsplit(raw_url.strip())
+    except Exception:
+        return False
+    if parsed.scheme not in ("http", "https"):
+        return False
+    if parsed.port not in (None, 80, 443):
+        return False
+    host = (parsed.hostname or "").lower().rstrip(".")
+    if not host:
+        return False
+    if not any(host == d or host.endswith("." + d) for d in ALLOWED_IMAGE_HOSTS):
+        return False
+    try:
+        infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80))
+        for info in infos:
+            ip = ipaddress.ip_address(info[4][0])
+            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
+                return False
+    except Exception:
+        return False
+    return True
+
+
+def _cache_image(url: str, data: bytes, content_type: str):
+    _image_cache[url] = {"data": data, "type": content_type}
+    _image_cache.move_to_end(url)
+    while len(_image_cache) > MAX_IMAGE_CACHE:
+        _image_cache.popitem(last=False)
+
+
+_FALLBACK_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" width="150" height="150" viewBox="0 0 150 150">'
+    '<rect fill="#f1f5f9" width="150" height="150" rx="8"/>'
+    '<text x="75" y="80" font-family="sans-serif" font-size="14" fill="#94a3b8" text-anchor="middle">No Image</text></svg>'
+)
+
+
 @app.get("/api/proxy-image")
-async def proxy_image(url: str = Query(...)):
+async def proxy_image(url: str = Query(..., max_length=1500)):
+    if not _is_safe_image_url(url):
+        return Response(content=_FALLBACK_SVG.encode(), media_type="image/svg+xml", status_code=400)
+
     if url in _image_cache:
+        _image_cache.move_to_end(url)
         cached = _image_cache[url]
         return Response(content=cached["data"], media_type=cached["type"], headers={"Cache-Control": "public, max-age=86400"})
 
-    if "susercontent.com" in url:
-        referer = "https://shopee.co.id/"
-    elif "tokopedia" in url:
-        referer = ""
-    else:
-        referer = ""
-
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-        "Accept": "image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+        "Accept": "image/webp,image/apng,image/*,*/*;q=0.8",
     }
-    if referer:
-        headers["Referer"] = referer
+    if "susercontent.com" in url:
+        headers["Referer"] = "https://shopee.co.id/"
 
     try:
-        async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
-            resp = await client.get(url, headers=headers)
-            if resp.status_code == 200:
-                content_type = resp.headers.get("content-type", "image/jpeg")
-                if "svg" not in content_type:
-                    _image_cache[url] = {"data": resp.content, "type": content_type}
-                    return Response(content=resp.content, media_type=content_type, headers={"Cache-Control": "public, max-age=86400"})
+        current_url = url
+        async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
+            for _ in range(3):
+                resp = await client.get(current_url, headers=headers)
+                if resp.status_code in (301, 302, 303, 307, 308):
+                    loc = resp.headers.get("location", "")
+                    if not loc or not _is_safe_image_url(loc):
+                        break
+                    current_url = loc
+                    continue
+                if resp.status_code == 200:
+                    content_type = resp.headers.get("content-type", "image/jpeg").split(";")[0].strip().lower()
+                    if content_type.startswith("image/") and "svg" not in content_type and len(resp.content) <= MAX_IMAGE_BYTES:
+                        _cache_image(url, resp.content, content_type)
+                        return Response(content=resp.content, media_type=content_type, headers={"Cache-Control": "public, max-age=86400"})
+                break
     except Exception:
         pass
 
-    fallback_svg = '<svg xmlns="http://www.w3.org/2000/svg" width="150" height="150" viewBox="0 0 150 150"><rect fill="#f1f5f9" width="150" height="150" rx="8"/><text x="75" y="80" font-family="sans-serif" font-size="14" fill="#94a3b8" text-anchor="middle">No Image</text></svg>'
-    return Response(content=fallback_svg.encode(), media_type="image/svg+xml")
+    return Response(content=_FALLBACK_SVG.encode(), media_type="image/svg+xml")

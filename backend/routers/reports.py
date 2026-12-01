@@ -1,16 +1,13 @@
 from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from sqlalchemy.orm import Session
-from slowapi import Limiter
-from slowapi.util import get_remote_address
 from database import get_db
 from models import User
 from routers.auth import require_auth
 from schemas import ReportRequest
 from services.notifier import send_admin_alert
+from services.ratelimit import limiter
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
-
-limiter = Limiter(key_func=get_remote_address)
 
 
 @router.get("")

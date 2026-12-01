@@ -5,8 +5,21 @@ Cukup untuk 1 proses (skala puluhan-ratusan user) tanpa Redis.
 import time
 import threading
 from collections import defaultdict, deque
+from slowapi import Limiter
+from slowapi.util import get_remote_address
 
 from config import USER_RATE_LIMIT_PER_MIN
+
+
+def _client_ip(request) -> str:
+    """Ambil IP klien (mendukung X-Forwarded-For di belakang Nginx)."""
+    forwarded = request.headers.get("x-forwarded-for", "")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return get_remote_address(request)
+
+
+limiter = Limiter(key_func=_client_ip)
 
 _windows = defaultdict(deque)
 _lock = threading.Lock()

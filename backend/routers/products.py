@@ -155,6 +155,22 @@ def _enrich_shopee_detail(db, product):
         print(f"[ProductDetail] merge gagal: {e}")
 
 
+def _get_owned_product(db: Session, product_id: int, user: User) -> Product:
+    """Pastikan produk ada dan berasal dari riwayat pencarian milik user ini."""
+    product = (
+        db.query(Product)
+        .join(SearchHistory, Product.search_id == SearchHistory.id)
+        .filter(Product.id == product_id, SearchHistory.user_id == user.id)
+        .first()
+    )
+    if not product:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Produk tidak ditemukan",
+        )
+    return product
+
+
 @router.get("/{product_id}", response_model=ProductDetailResponse)
 def get_product(
     product_id: int,
@@ -162,12 +178,7 @@ def get_product(
     db: Session = Depends(get_db),
     user: User = Depends(require_auth),
 ):
-    product = db.query(Product).filter(Product.id == product_id).first()
-    if not product:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Produk tidak ditemukan"
-        )
+    product = _get_owned_product(db, product_id, user)
 
     # ON-DEMAND: isi deskripsi + review Shopee saat user buka produk (bukan saat search)
     _enrich_shopee_detail(db, product)
@@ -252,12 +263,7 @@ def get_competitors(
     db: Session = Depends(get_db),
     user: User = Depends(require_auth),
 ):
-    product = db.query(Product).filter(Product.id == product_id).first()
-    if not product:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Produk tidak ditemukan"
-        )
+    product = _get_owned_product(db, product_id, user)
 
     competitors = (
         db.query(Product)
@@ -280,12 +286,7 @@ async def get_product_reviews(
     db: Session = Depends(get_db),
     user: User = Depends(require_auth),
 ):
-    product = db.query(Product).filter(Product.id == product_id).first()
-    if not product:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Produk tidak ditemukan"
-        )
+    product = _get_owned_product(db, product_id, user)
 
     existing_reviews = db.query(Review).filter(Review.product_id == product_id).count()
     if existing_reviews > 0:
