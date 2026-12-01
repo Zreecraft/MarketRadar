@@ -113,7 +113,9 @@ onMounted(async () => {
   const mpLabel = isAll ? 'Tokopedia & Shopee' : (mp === 'shopee' ? 'Shopee' : 'Tokopedia')
   platforms.value[0].status = 'active'
   currentStatus.value = `Scraping ${mpLabel} untuk "${keyword}"...`
-  currentSubstatus.value = 'Apify sedang mengambil data real-time (~10 detik)'
+  currentSubstatus.value = mp === 'tokopedia'
+    ? 'Mengambil data real-time dari Tokopedia (~10 detik)'
+    : 'Sedang mengambil data real-time dari marketplace (~15–30 detik)'
 
   let searchData = null
   try {

@@ -18,7 +18,7 @@ import threading
 
 APIFY_TIMEOUT_SECONDS = 120
 
-SEARCH_ACTOR = "4nhvc7lTKzkDrk7bD"
+SEARCH_ACTOR = "7hFLi5LqSMsJOjw2d"
 DETAIL_ACTOR = "LwARSYSMWLBZfXfdr"
 REVIEWS_ACTOR = "vX1uhoJOlFc6UYe9N"
 
@@ -253,20 +253,18 @@ def _step1_search(keyword: str, limit: int, sort_by: str) -> list:
     from apify_client import ApifyClient
     from config import APIFY_TOKENS
 
-    sort_map = {"default": "relevancy", "8": "sales", "5": "rating", "best": "relevancy"}
+    sort_map = {"default": "relevancy", "8": "sales", "5": "relevancy", "best": "sales"}
 
     run_input = {
-        "country": "id",
-        "mode": "keyword",
-        "keyword": keyword,
-        "url": f"https://shopee.co.id/search?keyword={keyword.replace(' ', '+')}",
-        "sort": sort_map.get(sort_by, "relevancy"),
-        "maxProducts": min(limit, 20),
-        "fetchDetail": False,
-        "delay": 1,
+        "searchTerms": [keyword],
+        "country": "ID",
+        "maxItems": min(limit, 20),
+        "sortBy": sort_map.get(sort_by, "relevancy"),
+        "enrichProducts": False,
+        "includeShopAndReviews": False,
     }
 
-    max_retries = min(len(APIFY_TOKENS), 5)
+    max_retries = max(len(_alive_tokens()), 1)
     last_error = None
     quota_failed = False
 
@@ -284,24 +282,49 @@ def _step1_search(keyword: str, limit: int, sort_by: str) -> list:
         client = ApifyClient(token)
         print(f"[ShopeeSearch] Searching: '{keyword}' (limit={limit}) attempt={attempt+1} token=...{token[-8:]}")
         _note_actor_run()
+        executor = ThreadPoolExecutor(max_workers=1)
         try:
-            with ThreadPoolExecutor(max_workers=1) as executor:
-                future = executor.submit(client.actor(SEARCH_ACTOR).call, run_input=run_input)
-                run = future.result(timeout=APIFY_TIMEOUT_SECONDS)
+            future = executor.submit(
+                client.actor(SEARCH_ACTOR).call,
+                run_input=run_input,
+                timeout_secs=APIFY_TIMEOUT_SECONDS,
+            )
+            run = future.result(timeout=APIFY_TIMEOUT_SECONDS + 10)
 
-            items = list(client.dataset(_run_field(run, "default_dataset_id")).iterate_items())
+            run_status = str(_run_field(run, "status") or "").upper()
+            ds_id = _run_field(run, "default_dataset_id")
+            raw_items = list(client.dataset(ds_id).iterate_items()) if ds_id else []
+            items = [
+                it for it in raw_items
+                if it.get("type", "product") == "product" and (it.get("title") or it.get("name"))
+            ]
+            if not items:
+                err_rows = [
+                    it.get("error") or it.get("message") or it.get("notice")
+                    for it in raw_items
+                    if it.get("type") in ("error", "notice") or it.get("error")
+                ]
+                err_detail = next((str(x) for x in err_rows if x), "")
+                if err_detail:
+                    raise RuntimeError(f"Shopee menolak akses crawler: {err_detail[:180]}")
+                if run_status in ("FAILED", "TIMED-OUT", "ABORTED"):
+                    raise RuntimeError(
+                        f"Shopee search actor gagal (status={run_status}, kemungkinan diblokir 403 oleh Shopee)"
+                    )
             print(f"[ShopeeSearch] Got {len(items)} products")
             return items[:limit]
         except Exception as e:
             last_error = e
             err_msg = str(e)
-            print(f"[ShopeeSearch] Attempt {attempt+1} failed: {err_msg[:80]}")
+            print(f"[ShopeeSearch] Attempt {attempt+1} failed: {err_msg[:120]}")
             if _is_quota_error(err_msg):
                 # Token kena monthly limit -> KUNCI permanen, lanjut token berikutnya
                 quota_failed = True
                 _blacklist_token(token, err_msg)
                 continue
             raise
+        finally:
+            executor.shutdown(wait=False)
 
     print(f"[ShopeeSearch] All {max_retries} tokens failed. Last error: {last_error}")
     if quota_failed:
@@ -344,9 +367,6 @@ def _step2_detail_with_reviews(product_urls: list, max_reviews: int = 5) -> tupl
     if not product_urls:
         return {}, []
 
-    token = _get_token()
-    client = ApifyClient(token)
-
     actor_urls = [_to_actor_url(u) for u in product_urls[:10]]
 
     run_input = {
@@ -357,19 +377,35 @@ def _step2_detail_with_reviews(product_urls: list, max_reviews: int = 5) -> tupl
 
     print(f"[ShopeeDetail] Fetching detail + reviews for {len(actor_urls)} products")
     print(f"[ShopeeDetail] Actor URLs: {[u[:60]+'...' for u in actor_urls]}")
-    _note_actor_run()
-    try:
-        with ThreadPoolExecutor(max_workers=1) as executor:
-            future = executor.submit(client.actor(DETAIL_ACTOR).call, run_input=run_input)
-            run = future.result(timeout=APIFY_TIMEOUT_SECONDS)
-    except Exception as e:
-        err_msg = str(e)
-        if _is_quota_error(err_msg):
-            _blacklist_token(token, err_msg)
-            raise RuntimeError(
-                "Kuota Apify habis saat ambil detail produk. Coba lagi nanti."
-            ) from e
-        raise
+
+    max_retries = max(len(_alive_tokens()), 1)
+    run = None
+    client = None
+    for attempt in range(max_retries):
+        token = _get_token()
+        client = ApifyClient(token)
+        _note_actor_run()
+        executor = ThreadPoolExecutor(max_workers=1)
+        try:
+            future = executor.submit(
+                client.actor(DETAIL_ACTOR).call,
+                run_input=run_input,
+                timeout_secs=APIFY_TIMEOUT_SECONDS,
+            )
+            run = future.result(timeout=APIFY_TIMEOUT_SECONDS + 10)
+            break
+        except Exception as e:
+            err_msg = str(e)
+            if _is_quota_error(err_msg):
+                _blacklist_token(token, err_msg)
+                if attempt + 1 < max_retries:
+                    continue
+                raise RuntimeError(
+                    "Kuota Apify habis saat ambil detail produk. Coba lagi nanti."
+                ) from e
+            raise
+        finally:
+            executor.shutdown(wait=False)
 
     details = {}
     for item in client.dataset(_run_field(run, "default_dataset_id")).iterate_items():
@@ -573,20 +609,33 @@ def _generate_mock_reviews_from_breakdown(rating_breakdown: list, product_name: 
 def _map_product(item: dict, keyword: str, idx: int, detail: dict = None) -> dict:
     """Map search + detail output ke format Product MarketRadar."""
     name = item.get("title") or item.get("name") or ""
-    image = _clean_image(item.get("image_url") or "")
+    image = _clean_image(item.get("image_url") or item.get("imageUrl") or "")
     if not image:
         images = item.get("images") or []
         if isinstance(images, list) and images:
             image = _clean_image(str(images[0]))
     url = _fix_url(item.get("url") or "")
     price = _parse_int(item.get("price") or item.get("price_min"))
-    sold = _parse_int(item.get("sold") or item.get("historical_sold") or item.get("sold_count"))
+    sold = _parse_int(
+        item.get("sold")
+        or item.get("historical_sold")
+        or item.get("historicalSold")
+        or item.get("sold_count")
+        or item.get("soldCount")
+    )
     rating = _parse_float(item.get("rating_star") or item.get("rating"))
-    rating_count = _parse_int(item.get("rating_count") or item.get("total_ratings"))
+    rating_count = _parse_int(
+        item.get("rating_count") or item.get("ratingCount") or item.get("total_ratings")
+    )
     location = item.get("shop_location") or item.get("location") or ""
-    shop_id = item.get("shop_id") or ""
+    shop_id = item.get("shop_id") or item.get("shopId") or ""
     shop_info = item.get("shop") or {}
-    shop_name = shop_info.get("name") or item.get("shop_name") or "Shopee Store"
+    shop_name = (
+        shop_info.get("name")
+        or item.get("shop_name")
+        or item.get("shopName")
+        or "Shopee Store"
+    )
 
     desc = str(item.get("description") or "")[:500]
     brand = str(item.get("brand") or "")
@@ -637,7 +686,7 @@ def _map_product(item: dict, keyword: str, idx: int, detail: dict = None) -> dic
             rating_count = _parse_int(detail.get("ratingCount"))
 
     shop_id_str = str(shop_id)
-    item_id_str = str(item.get("item_id") or "")
+    item_id_str = str(item.get("item_id") or item.get("itemId") or "")
     if not shop_id_str or not item_id_str:
         s_id, i_id = _parse_product_url(url)
         shop_id_str = shop_id_str or s_id

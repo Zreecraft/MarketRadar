@@ -126,64 +126,10 @@ async def get_search_detail(
                 .all()
             )
 
-    product_dicts = [
-        {
-            "name": p.name, "price": p.price, "sold_count": p.sold_count,
-            "rating": p.rating, "review_count": p.review_count,
-            "shop_name": p.shop_name, "image_url": p.image_url,
-            "shopee_url": p.shopee_url, "velocity": p.velocity,
-            "marketplace": p.marketplace or "tokopedia",
-        }
-        for p in products
-    ]
-
-    # Untuk marketplace="all", selalu generate chart data per marketplace
-    if search.marketplace == "all":
-        topo_dicts = [p for p in product_dicts if p["marketplace"] == "tokopedia"]
-        shopee_dicts = [p for p in product_dicts if p["marketplace"] == "shopee"]
-        chart_data_raw = []
-        if topo_dicts:
-            chart_data_raw += generate_chart_data(search.keyword, topo_dicts, marketplace="tokopedia")
-        if shopee_dicts:
-            chart_data_raw += generate_chart_data(search.keyword, shopee_dicts, marketplace="shopee")
-        chart_points = [ChartDataPoint(**d) for d in chart_data_raw]
-    else:
-        snapshots = db.query(ProductSnapshot).filter(
-            ProductSnapshot.product_id.in_([p.id for p in products])
-        ).order_by(ProductSnapshot.scraped_at.asc()).all()
-
-        snapshot_data = [
-            {
-                "product_id": s.product_id,
-                "review_count": s.review_count or 0,
-                "sold_count": s.sold_count or 0,
-                "scraped_at": s.scraped_at.isoformat() if s.scraped_at else "",
-            }
-            for s in snapshots
-        ]
-        snapshot_chart = generate_chart_data_from_snapshots(snapshot_data)
-
-        all_reviews = []
-        for p in products:
-            try:
-                reviews = db.query(Review).filter(Review.product_id == p.id).all()
-                for r in reviews:
-                    all_reviews.append({
-                        "created_at": r.created_at.isoformat() if r.created_at else "",
-                    })
-            except Exception:
-                pass
-        review_chart = generate_chart_data_from_reviews(all_reviews, search.keyword)
-
-        if snapshot_chart or review_chart:
-            combined = combine_chart_data(snapshot_chart, review_chart)
-            chart_points = [ChartDataPoint(**d) for d in combined]
-        else:
-            try:
-                chart_data_raw = generate_chart_data(search.keyword, product_dicts, marketplace=search.marketplace or "tokopedia")
-            except Exception:
-                chart_data_raw = []
-            chart_points = [ChartDataPoint(**d) for d in chart_data_raw]
+    from services.search_data import build_search_chart_data
+    chart_points = build_search_chart_data(
+        db, search.keyword, search.marketplace or "tokopedia", products
+    )
 
     return SearchDetailResponse(
         search=SearchHistoryResponse.model_validate(search),

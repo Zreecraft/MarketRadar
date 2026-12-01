@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from database import SessionLocal
-from models import User, SearchHistory, Product, Review, ProductSnapshot
+from models import User, SearchHistory
 from scraper.adapter import scrape_search
 from services.backup import backup_database
 from config import SYNC_JITTER_MAX_SECONDS
@@ -96,18 +96,6 @@ def auto_crawl_job():
                 try:
                     print(f"[AutoCrawl]   Crawling '{search.keyword}'...")
 
-                    existing_products = db.query(Product).filter(Product.search_id == search.id).all()
-                    for p in existing_products:
-                        db.add(ProductSnapshot(
-                            product_id=p.id,
-                            product_name=p.name,
-                            review_count=p.review_count or 0,
-                            sold_count=p.sold_count or 0,
-                            price=p.price or 0,
-                            rating=p.rating or 0,
-                        ))
-                    db.flush()
-
                     mp = search.marketplace or "tokopedia"
                     crawl_key = make_cache_key(search.keyword, "default", mp, 10)
 
@@ -130,42 +118,26 @@ def auto_crawl_job():
                     result, _src = get_scrape(crawl_key, mp, _produce_crawl, crawl_key, False)
                     print(f"[AutoCrawl]   source={_src}")
 
-                    db.query(Review).filter(
-                        Review.product_id.in_(
-                            db.query(Product.id).filter(Product.search_id == search.id)
-                        )
-                    ).delete(synchronize_session=False)
-                    db.query(Product).filter(Product.search_id == search.id).delete()
-
-                    for p in result["products"]:
-                        db.add(
-                            Product(
-                                search_id=search.id,
-                                name=p["name"],
-                                price=p["price"],
-                                sold_count=p["sold_count"],
-                                rating=p["rating"],
-                                review_count=p["review_count"],
-                                shop_name=p["shop_name"],
-                                image_url=p["image_url"],
-                                shopee_url=p["shopee_url"],
-                                velocity=p["velocity"],
-                                description=p.get("description", ""),
-                                marketplace=p.get("marketplace", search.marketplace or "tokopedia"),
-                            )
-                        )
-
+                    # Helper BERSAMA dengan sync (snapshot -> upsert by URL ->
+                    # hapus HANYA baris sumber yang berhasil -> metrics dari DB).
+                    # Dulu: delete SEMUA produk tanpa syarat sebelum insert ->
+                    # gagal separuh (mis. Shopee mati) = data keyword LENYAP
+                    # permanen tiap malam.
+                    from services.search_data import apply_scrape_to_search
+                    info = apply_scrape_to_search(db, search, result, mp, _src)
                     search.last_crawled_at = now_utc
-                    search.product_count = len(result["products"])
-                    if result.get("metrics"):
-                        search.total_products = result["metrics"]["total_products"]
-                        search.avg_price = result["metrics"]["avg_price"]
-                        search.market_volume = result["metrics"]["market_volume"]
-                        search.top_velocity = result["metrics"]["top_velocity"]
                     db.commit()
 
+                    if mp in ("tokopedia", "all"):
+                        try:
+                            from routers.search import _update_ratings_from_reviews
+                            _update_ratings_from_reviews(db, search.id, 5)
+                        except Exception as rev_err:
+                            print(f"[AutoCrawl]   WARN review update '{search.keyword}': {rev_err}")
+
                     total_success += 1
-                    print(f"[AutoCrawl]   OK '{search.keyword}': {len(result['products'])} produk")
+                    print(f"[AutoCrawl]   OK '{search.keyword}': {info['total']} produk "
+                          f"(hapus {info['removed']}, sumber={_src})")
 
                 except Exception as e:
                     db.rollback()

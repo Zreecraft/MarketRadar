@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from datetime import datetime, timezone
+from typing import Any
 import asyncio
 import time
 from database import get_db
@@ -12,6 +13,7 @@ from services.mock_scraper import generate_chart_data, generate_chart_data_from_
 from services.cache import make_cache_key
 from services.ratelimit import allow_search
 from services.scrape_manager import get_scrape
+from services.search_data import apply_scrape_to_search, build_search_chart_data
 
 router = APIRouter(prefix="/api", tags=["search"])
 
@@ -51,7 +53,7 @@ def _update_ratings_from_reviews(db, search_id, review_limit=5):
     eligible = [
         p for p in products
         if (p.marketplace or "tokopedia") == "tokopedia"
-        and p.shopee_url and ((p.sold_count or 0) > 0 or (p.review_count or 0) > 0)
+        and p.shopee_url and ((p.sold_count or 0) > 0 or (p.review_count or 0) > 0 or (p.rating or 0) > 0)
     ]
 
     if not eligible:
@@ -131,27 +133,6 @@ async def search_products(
         .order_by(SearchHistory.created_at.desc())
         .first()
     )
-    if existing:
-        existing_products = db.query(Product).filter(Product.search_id == existing.id).all()
-        for p in existing_products:
-            db.add(ProductSnapshot(
-                product_id=p.id,
-                product_name=p.name,
-                review_count=p.review_count or 0,
-                sold_count=p.sold_count or 0,
-                price=p.price or 0,
-                rating=p.rating or 0,
-            ))
-        db.flush()
-
-        db.query(Review).filter(
-            Review.product_id.in_(
-                db.query(Product.id).filter(Product.search_id == existing.id)
-            )
-        ).delete(synchronize_session=False)
-        db.query(Product).filter(Product.search_id == existing.id).delete()
-        db.delete(existing)
-        db.commit()
 
     safe_product_limit = min(data.product_limit, 20)
     marketplace = data.marketplace or "tokopedia"
@@ -204,36 +185,76 @@ async def search_products(
         print(f"[Search] Menampilkan data basi untuk '{data.keyword}': {result.get('error')}")
     print(f"[Search] Result: {len(result['products'])} produk")
 
-    search_record = SearchHistory(
-        user_id=user.id,
-        keyword=data.keyword,
-        category="Semua Kategori",
-        segment="Semua Segmen",
-        product_count=len(result["products"]),
-        total_products=result["metrics"]["total_products"],
-        avg_price=result["metrics"]["avg_price"],
-        market_volume=result["metrics"]["market_volume"],
-        top_velocity=result["metrics"]["top_velocity"],
-        sort_by=data.sort_by,
-        marketplace=marketplace,
-    )
-    db.add(search_record)
-    db.commit()
-    db.refresh(search_record)
+    # Jika scrape gagal (0 produk) dan keyword sudah punya data lama di DB, pertahankan data lama
+    if not result.get("products") and existing:
+        existing_products = db.query(Product).filter(Product.search_id == existing.id).all()
+        if existing_products:
+            print(f"[Search] Scrape 0 produk; pertahankan {len(existing_products)} produk lama untuk '{data.keyword}'")
+            err_val = result.get("error")
+            chart_data = build_search_chart_data(
+                db, data.keyword, existing.marketplace or marketplace, existing_products
+            )
+            return SearchApiResponse(
+                search_id=int(getattr(existing, "id")),
+                keyword=data.keyword,
+                products=[ProductResponse.from_product(p) for p in existing_products],
+                metrics=MetricsResponse(
+                    total_products=int(getattr(existing, "total_products") or len(existing_products)),
+                    avg_price=float(getattr(existing, "avg_price") or 0),
+                    market_volume=str(getattr(existing, "market_volume") or "0"),
+                    top_velocity=str(getattr(existing, "top_velocity") or "+0%"),
+                ),
+                chart_data=chart_data,
+                scraper_error=str(err_val) if err_val is not None else "Scrape gagal, menampilkan data tersimpan sebelumnya",
+            )
 
-    _save_products(db, search_record, result["products"])
-    print(f"[Search] Saved {len(result['products'])} produk, search_id={search_record.id}")
-
-    # Recalculate metrics dari data DB (bukan dari scrape result)
-    products_db = db.query(Product).filter(Product.search_id == search_record.id).all()
-    if products_db:
-        total_sold_db = sum(p.sold_count or 0 for p in products_db)
-        prices_db = [p.price for p in products_db if p.price and p.price > 0]
-        avg_price_db = sum(prices_db) // len(prices_db) if prices_db else 0
-        search_record.total_products = len(products_db)
-        search_record.avg_price = avg_price_db
-        search_record.market_volume = str(total_sold_db)
+    if existing:
+        existing.sort_by = data.sort_by
+        existing.marketplace = marketplace
+        existing.created_at = datetime.now(timezone.utc)
+        info = apply_scrape_to_search(db, existing, result, marketplace, source)
         db.commit()
+        if "metrics" in info:
+            result["metrics"] = info["metrics"]
+        search_record = existing
+        print(f"[Search] Upsert {info['total']} produk (hapus {info['removed']}), search_id={search_record.id}")
+    else:
+        search_record = SearchHistory(
+            user_id=user.id,
+            keyword=data.keyword,
+            category="Semua Kategori",
+            segment="Semua Segmen",
+            product_count=len(result["products"]),
+            total_products=result["metrics"]["total_products"],
+            avg_price=result["metrics"]["avg_price"],
+            market_volume=result["metrics"]["market_volume"],
+            top_velocity=result["metrics"]["top_velocity"],
+            sort_by=data.sort_by,
+            marketplace=marketplace,
+        )
+        db.add(search_record)
+        db.commit()
+        db.refresh(search_record)
+
+        _save_products(db, search_record, result["products"])
+        print(f"[Search] Saved {len(result['products'])} produk, search_id={search_record.id}")
+
+        # Recalculate metrics dari data DB (bukan dari scrape result)
+        products_db = db.query(Product).filter(Product.search_id == search_record.id).all()
+        if products_db:
+            total_sold_db = sum(p.sold_count or 0 for p in products_db)
+            prices_db = [p.price for p in products_db if p.price and p.price > 0]
+            avg_price_db = sum(prices_db) // len(prices_db) if prices_db else 0
+            search_record.total_products = len(products_db)
+            search_record.avg_price = avg_price_db
+            search_record.market_volume = str(total_sold_db)
+            result["metrics"] = {
+                **(result.get("metrics") or {}),
+                "total_products": len(products_db),
+                "avg_price": avg_price_db,
+                "market_volume": str(total_sold_db),
+            }
+            db.commit()
 
     # Save reviews from Shopee if available (match by shop_id)
     shopee_reviews = result.get("reviews", [])
@@ -279,60 +300,24 @@ async def search_products(
             return (sold * 0.4) + (rating * 20 * 0.3) + (reviews * 0.3)
         products = sorted(products, key=_calc_score, reverse=True)
 
-    snapshots = db.query(ProductSnapshot).filter(
-        ProductSnapshot.product_id.in_([p.id for p in products])
-    ).order_by(ProductSnapshot.scraped_at.asc()).all()
-    snapshot_data = [
-        {
-            "product_id": s.product_id,
-            "review_count": s.review_count or 0,
-            "sold_count": s.sold_count or 0,
-            "scraped_at": s.scraped_at.isoformat() if s.scraped_at else "",
-        }
-        for s in snapshots
-    ]
-    snapshot_chart = generate_chart_data_from_snapshots(snapshot_data)
+    chart_data = build_search_chart_data(db, data.keyword, marketplace, products)
 
-    all_reviews = []
-    for p in products:
-        try:
-            reviews = db.query(Review).filter(Review.product_id == p.id).all()
-            for r in reviews:
-                all_reviews.append({"created_at": r.created_at.isoformat() if r.created_at else ""})
-        except Exception:
-            pass
-    review_chart = generate_chart_data_from_reviews(all_reviews, data.keyword)
-
-    if snapshot_chart or review_chart:
-        combined = combine_chart_data(snapshot_chart, review_chart)
-        chart_data = [ChartDataPoint(**d) for d in combined]
-    else:
-        if marketplace == "all":
-            topo_products = [p for p in result["products"] if (p.get("marketplace") or "tokopedia") == "tokopedia"]
-            shopee_products = [p for p in result["products"] if p.get("marketplace") == "shopee"]
-            chart_data_raw = []
-            if topo_products:
-                chart_data_raw += generate_chart_data(data.keyword, topo_products, marketplace="tokopedia")
-            if shopee_products:
-                chart_data_raw += generate_chart_data(data.keyword, shopee_products, marketplace="shopee")
-        else:
-            chart_data_raw = generate_chart_data(data.keyword, result["products"], marketplace=marketplace)
-        chart_data = [ChartDataPoint(**d) for d in chart_data_raw]
-
+    metrics_dict: dict[str, Any] = result.get("metrics") or {}
+    err_val = result.get("error")
     return SearchApiResponse(
-        search_id=search_record.id,
+        search_id=int(getattr(search_record, "id")),
         keyword=data.keyword,
         products=[ProductResponse.from_product(p) for p in products],
-        metrics=MetricsResponse(**result["metrics"]),
+        metrics=MetricsResponse(**metrics_dict),
         chart_data=chart_data,
-        scraper_error=result.get("error"),
+        scraper_error=str(err_val) if err_val is not None else None,
     )
 
 
 @router.post("/search/{search_id}/sync", response_model=SyncResponse)
 async def sync_search(
     search_id: int,
-    data: SyncRequest = None,
+    data: SyncRequest | None = None,
     db: Session = Depends(get_db),
     user: User = Depends(require_auth),
 ):
@@ -402,117 +387,17 @@ async def sync_search(
         existing.marketplace = data.marketplace
         db.commit()
 
-    existing_products = db.query(Product).filter(Product.search_id == existing.id).all()
-
-    for p in existing_products:
-        db.add(ProductSnapshot(
-            product_id=p.id,
-            product_name=p.name,
-            review_count=p.review_count or 0,
-            sold_count=p.sold_count or 0,
-            price=p.price or 0,
-            rating=p.rating or 0,
-        ))
-    db.flush()
-
-    existing_map = {p.shopee_url: p for p in existing_products}
-    scraped_urls = set()
-
-    for p_data in result["products"]:
-        url = p_data.get("shopee_url", "")
-        scraped_urls.add(url)
-        # Label dari sumber data aslinya; fallback tebak dari URL supaya tidak
-        # pernah salah label (dulu fallback-nya 'all' -> produk Tokopedia bisa
-        # ber-label 'all' dan hilang dari filter "Tokopedia").
-        product_marketplace = p_data.get("marketplace") or (
-            "shopee" if "shopee" in (url or "") else "tokopedia"
-        )
-
-        if url in existing_map:
-            product = existing_map[url]
-            product.sold_count = p_data.get("sold_count", product.sold_count) or product.sold_count
-            product.rating = p_data.get("rating", product.rating) or product.rating
-            product.price = p_data.get("price", product.price) or product.price
-            product.review_count = p_data.get("review_count", product.review_count) or product.review_count
-            product.velocity = p_data.get("velocity", product.velocity) or product.velocity
-            product.image_url = p_data.get("image_url", product.image_url) or product.image_url
-            product.marketplace = product_marketplace
-        else:
-            db.add(Product(
-                search_id=existing.id,
-                name=p_data.get("name", ""),
-                price=p_data.get("price", 0) or 0,
-                sold_count=p_data.get("sold_count", 0) or 0,
-                rating=p_data.get("rating", 0) or 0,
-                review_count=p_data.get("review_count", 0) or 0,
-                shop_name=p_data.get("shop_name", ""),
-                image_url=p_data.get("image_url", ""),
-                shopee_url=url,
-                velocity=p_data.get("velocity", "0%/jam"),
-                description=p_data.get("description", ""),
-                marketplace=product_marketplace,
-            ))
-
-    if result["products"]:
-        # HAPUS hanya produk milik sumber yang BERHASIL di-scrape sync ini.
-        # - sync stale (scrape gagal)     -> tidak ada yang dihapus sama sekali
-        # - 'all' + satu sumber error     -> produk sumber gagal dipertahankan
-        # - sync sumber tunggal           -> hanya baris sumber itu yang di-mirror
-        # Dulu semua produk yang tidak ada di hasil ikut terhapus -> data
-        # marketplace tiba-tiba lenyap/timbul sepihak ("nggak balance").
-        if source == "stale":
-            covered = set()
-        elif marketplace == "all":
-            status_map = result.get("source_status") or {}
-            if status_map:
-                covered = {mp for mp, st in status_map.items() if st == "ok"}
-            else:
-                # fallback untuk cache lama tanpa status: sumber yang terwakili
-                covered = {(p.get("marketplace") or "tokopedia") for p in result["products"]}
-            covered &= {"tokopedia", "shopee"}
-        else:
-            covered = {marketplace}
-
-        removed = 0
-        for p in existing_products:
-            if (p.marketplace or "tokopedia") not in covered:
-                continue  # sumber tidak ikut di-scrape / gagal -> data dipertahankan
-            if p.shopee_url and p.shopee_url not in scraped_urls:
-                db.query(Review).filter(Review.product_id == p.id).delete()
-                db.delete(p)
-                removed += 1
-        print(f"[Sync] Hapus {removed} produk lama (covered={sorted(covered) or 'tidak ada'}), "
-              f"pertahankan {len(existing_products) - removed}")
-    else:
-        print(f"[Sync] Scrape returned 0 products, keeping {len(existing_products)} existing products")
-
+    # Terapkan hasil lewat helper BERSAMA dengan auto-crawl
+    # (snapshot -> upsert by URL -> hapus hanya sumber yang berhasil ->
+    #  metrics dihitung ulang dari DB). Satu jalur = satu perilaku.
+    from services.search_data import apply_scrape_to_search
+    info = apply_scrape_to_search(db, existing, result, marketplace, source)
     db.commit()
+    if "metrics" in info:
+        result["metrics"] = info["metrics"]
+    print(f"[Sync] {info['total']} produk tersimpan (hapus {info['removed']})")
 
-    search_record = db.query(SearchHistory).filter(SearchHistory.id == existing.id).first()
-    products_after = db.query(Product).filter(Product.search_id == existing.id).all()
-    search_record.product_count = len(products_after)
-    if products_after:
-        # Hitung ulang dari DB: baris tersimpan kini bisa LEBIH BANYAK dari
-        # hasil scrape (produk sumber yang gagal ikut dipertahankan), jadi angka
-        # harus mencerminkan data yang benar-benar tampil — bukan scrape mentah.
-        total_sold = sum(p.sold_count or 0 for p in products_after)
-        prices = [p.price for p in products_after if p.price and p.price > 0]
-        avg_price = sum(prices) // len(prices) if prices else 0
-        n_topo = sum(1 for p in products_after if (p.marketplace or "tokopedia") == "tokopedia")
-        n_shopee = sum(1 for p in products_after if (p.marketplace or "") == "shopee")
-        search_record.total_products = len(products_after)
-        search_record.avg_price = avg_price
-        search_record.market_volume = str(total_sold)
-        search_record.top_velocity = result["metrics"].get("top_velocity", search_record.top_velocity)
-        result["metrics"] = {
-            **result["metrics"],
-            "total_products": len(products_after),
-            "avg_price": avg_price,
-            "market_volume": str(total_sold),
-            "total_tokopedia": n_topo,
-            "total_shopee": n_shopee,
-        }
-    db.commit()
+    search_record = db.query(SearchHistory).filter(SearchHistory.id == existing.id).first() or existing
 
     if marketplace == "tokopedia":
         await asyncio.to_thread(_update_ratings_from_reviews, db, search_record.id, 10)
@@ -532,54 +417,19 @@ async def sync_search(
     else:
         products = sorted(products, key=lambda p: (p.sold_count or 0), reverse=True)
 
-    snapshots = db.query(ProductSnapshot).filter(
-        ProductSnapshot.product_id.in_([p.id for p in products])
-    ).order_by(ProductSnapshot.scraped_at.asc()).all()
-    snapshot_data = [
-        {
-            "product_id": s.product_id,
-            "review_count": s.review_count or 0,
-            "sold_count": s.sold_count or 0,
-            "scraped_at": s.scraped_at.isoformat() if s.scraped_at else "",
-        }
-        for s in snapshots
-    ]
-    snapshot_chart = generate_chart_data_from_snapshots(snapshot_data)
-
-    all_reviews = []
-    for p in products:
-        try:
-            reviews = db.query(Review).filter(Review.product_id == p.id).all()
-            for r in reviews:
-                all_reviews.append({"created_at": r.created_at.isoformat() if r.created_at else ""})
-        except Exception:
-            pass
-    review_chart = generate_chart_data_from_reviews(all_reviews, existing.keyword)
-
-    if snapshot_chart or review_chart:
-        combined = combine_chart_data(snapshot_chart, review_chart)
-        chart_data = [ChartDataPoint(**d) for d in combined]
-    else:
-        if marketplace == "all":
-            topo_products = [p for p in result["products"] if (p.get("marketplace") or "tokopedia") == "tokopedia"]
-            shopee_products = [p for p in result["products"] if p.get("marketplace") == "shopee"]
-            chart_data_raw = []
-            if topo_products:
-                chart_data_raw += generate_chart_data(existing.keyword, topo_products, marketplace="tokopedia")
-            if shopee_products:
-                chart_data_raw += generate_chart_data(existing.keyword, shopee_products, marketplace="shopee")
-        else:
-            chart_data_raw = generate_chart_data(existing.keyword, result["products"], marketplace=marketplace)
-        chart_data = [ChartDataPoint(**d) for d in chart_data_raw]
+    chart_data = build_search_chart_data(
+        db, str(getattr(existing, "keyword") or ""), marketplace, products
+    )
 
     from datetime import datetime, timezone
     synced_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
+    sync_metrics: dict[str, Any] = result.get("metrics") or {}
     return SyncResponse(
-        search_id=existing.id,
-        keyword=existing.keyword,
+        search_id=int(getattr(existing, "id")),
+        keyword=str(getattr(existing, "keyword") or ""),
         products=[ProductResponse.from_product(p) for p in products],
-        metrics=MetricsResponse(**result["metrics"]),
+        metrics=MetricsResponse(**sync_metrics),
         chart_data=chart_data,
         synced_at=synced_at,
         message=f"Berhasil sync {len(products)} produk + rating",
@@ -599,12 +449,12 @@ def get_auto_crawl_settings(
     )
 
     return AutoCrawlSettingsResponse(
-        crawl_hour=user.crawl_hour or 9,
+        crawl_hour=int(getattr(user, "crawl_hour") or 9),
         keywords=[
             AutoCrawlKeywordResponse(
-                search_id=s.id,
-                keyword=s.keyword,
-                auto_crawl=s.auto_crawl or False,
+                search_id=int(getattr(s, "id")),
+                keyword=str(getattr(s, "keyword") or ""),
+                auto_crawl=bool(getattr(s, "auto_crawl")),
                 last_crawled_at=s.last_crawled_at.isoformat() if s.last_crawled_at else None,
             )
             for s in searches

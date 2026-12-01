@@ -112,6 +112,15 @@ class ProductResponse(BaseModel):
                             shop_url = f"https://shopee.co.id/shop/{ids[0]}"
                 except Exception:
                     pass
+            elif "tokopedia.com/" in shopee_url:
+                try:
+                    from urllib.parse import urlsplit
+                    parts = urlsplit(shopee_url)
+                    segs = [s for s in parts.path.split("/") if s]
+                    if segs:
+                        shop_url = f"https://www.tokopedia.com/{segs[0]}"
+                except Exception:
+                    pass
 
         return cls(
             id=p.id, name=p.name, price=p.price, sold_count=p.sold_count,

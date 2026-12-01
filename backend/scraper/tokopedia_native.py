@@ -92,27 +92,41 @@ def _valid_impersonates():
         return set()
 
 
+def _make_httpx_session(proxy):
+    """Buat sesi httpx sebagai fallback bila curl_cffi diblokir/tidak tersedia."""
+    import httpx
+    ua = (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    )
+    kwargs = {"timeout": REQUEST_TIMEOUT, "follow_redirects": True, "headers": {"User-Agent": ua}}
+    if proxy:
+        kwargs["proxy"] = proxy
+    return httpx.Client(**kwargs), "httpx"
+
+
 def _make_session():
-    """Buat sesi curl_cffi dengan impersonate + proxy (bila diset). Return (session, impersonate)."""
+    """Buat sesi curl_cffi dengan impersonate + proxy, atau fallback ke httpx."""
+    proxy = _get_proxy()
     try:
         from curl_cffi import requests as cr
+        proxies = {"http": proxy, "https": proxy} if proxy else None
+        valid = _valid_impersonates()
+        pool = [i for i in IMPERSONATE_POOL if (not valid or i in valid)] or IMPERSONATE_POOL
+
+        last_err = None
+        for imp in pool:
+            try:
+                s = cr.Session(impersonate=imp, proxies=proxies) if proxies else cr.Session(impersonate=imp)
+                return s, imp
+            except Exception as e:
+                last_err = e
+                continue
+        print(f"[TokopediaNative] curl_cffi impersonate gagal ({last_err}), fallback ke httpx")
     except Exception as e:
-        raise RuntimeError(f"curl_cffi tidak terpasang: {e}")
+        print(f"[TokopediaNative] curl_cffi tidak bisa dimuat ({e}), fallback ke httpx")
 
-    proxy = _get_proxy()
-    proxies = {"http": proxy, "https": proxy} if proxy else None
-    valid = _valid_impersonates()
-    pool = [i for i in IMPERSONATE_POOL if (not valid or i in valid)] or IMPERSONATE_POOL
-
-    last_err = None
-    for imp in pool:
-        try:
-            s = cr.Session(impersonate=imp, proxies=proxies) if proxies else cr.Session(impersonate=imp)
-            return s, imp
-        except Exception as e:  # impersonate tak didukung versi curl_cffi
-            last_err = e
-            continue
-    raise RuntimeError(f"Tidak ada impersonate yang didukung: {last_err}")
+    return _make_httpx_session(proxy)
 
 
 def _session():
@@ -124,10 +138,26 @@ def _session():
     return s
 
 
+def _reset_session():
+    old = getattr(_local, "sess", None)
+    _local.sess = None
+    _local.imp = None
+    if old is not None:
+        try:
+            old.close()
+        except Exception:
+            pass
+
+
 def is_available() -> bool:
-    """True bila curl_cffi bisa dipakai (native path layak dicoba)."""
+    """True bila curl_cffi atau httpx bisa dipakai."""
     try:
-        import curl_cffi  # noqa: F401
+        from curl_cffi import requests as _cr  # noqa: F401
+        return True
+    except Exception:
+        pass
+    try:
+        import httpx  # noqa: F401
         return True
     except Exception:
         return False
@@ -278,7 +308,6 @@ def _calc_velocity(sold_count: int) -> str:
 # GraphQL POST (defensif: retry 1x, timeout, raise bila gagal total)
 # ---------------------------------------------------------------------------
 def _gql(operation, query, variables, referer, retries=1):
-    s = _session()
     _throttle()  # jeda minimum antar request (kebijakan: data asli > kecepatan)
     headers = {
         "Content-Type": "application/json",
@@ -296,9 +325,12 @@ def _gql(operation, query, variables, referer, retries=1):
     last_err = None
     for attempt in range(retries + 1):
         try:
+            s = _session()
             r = s.post(GQL_URL, headers=headers, data=payload, timeout=REQUEST_TIMEOUT)
             if r.status_code != 200:
                 last_err = RuntimeError(f"{operation}: HTTP {r.status_code}")
+                if r.status_code in (403, 429):
+                    _reset_session()
                 time.sleep(1 + attempt)
                 continue
             body = r.json()
@@ -310,6 +342,7 @@ def _gql(operation, query, variables, referer, retries=1):
             return body
         except Exception as e:
             last_err = e
+            _reset_session()
             time.sleep(1 + attempt)
     raise last_err if last_err else RuntimeError(f"{operation}: gagal total")
 
@@ -382,9 +415,9 @@ def search_products(keyword: str, limit: int = 10, sort_by: str = "default") -> 
             "keyword": keyword,
         }
 
-    products = [_norm_product(x, keyword, i) for i, x in enumerate(items[:safe_limit])]
+    products = [_norm_product(x, keyword, i) for i, x in enumerate(items)]
 
-    # sortir sesuai permintaan (konsisten dgn adapter Apify lama)
+    # sortir sesuai permintaan sebelum di-slice [:safe_limit]
     if sort_by == "8":
         products.sort(key=lambda p: p.get("sold_count", 0) or 0, reverse=True)
     elif sort_by == "5":
@@ -395,6 +428,8 @@ def search_products(keyword: str, limit: int = 10, sort_by: str = "default") -> 
             rating = p.get("rating", 0) or 0
             p["_score"] = round((sold * 0.4) + (rating * 20 * 0.3), 2)
         products.sort(key=lambda p: p.get("_score", 0), reverse=True)
+
+    products = products[:safe_limit]
 
     total_sold = sum(p.get("sold_count", 0) or 0 for p in products)
     prices = [p.get("price", 0) or 0 for p in products if p.get("price", 0) > 0]
@@ -496,14 +531,19 @@ def _norm_review(r: dict) -> dict:
     msg = r.get("message") or ""
     user = get_path_user(r)
     rating = r.get("productRating") or 0
-    created = r.get("reviewCreateTime") or ""
-    # epoch (detik/milidetik) -> ISO; string biarkan
-    if isinstance(created, (int, float)) and created > 1_000_000_000:
+    created = r.get("reviewCreateTime") or r.get("reviewCreateTimestamp") or ""
+    # epoch (detik/milidetik, int/float maupun string angka) -> ISO
+    epoch_val = None
+    if isinstance(created, (int, float)):
+        epoch_val = float(created)
+    elif isinstance(created, str) and created.strip().isdigit():
+        epoch_val = float(created.strip())
+    if epoch_val is not None and epoch_val > 1_000_000_000:
         try:
-            if created > 1e12:
-                created = created / 1000
+            if epoch_val > 1e12:
+                epoch_val = epoch_val / 1000
             from datetime import datetime, timezone
-            created = datetime.fromtimestamp(created, tz=timezone.utc).isoformat()
+            created = datetime.fromtimestamp(epoch_val, tz=timezone.utc).isoformat()
         except Exception:
             created = str(created)
     return {

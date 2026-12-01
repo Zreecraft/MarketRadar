@@ -36,8 +36,8 @@ def get_admin_stats(
 
     api_status = "operational"
     try:
-        from scraper.adapter import APIFY_TOKEN
-        if not APIFY_TOKEN:
+        from config import APIFY_TOKENS
+        if not APIFY_TOKENS:
             api_status = "no_token"
     except Exception:
         api_status = "error"
