@@ -33,7 +33,7 @@
         <div class="bg-bg-card rounded-2xl border border-border-light p-6">
           <div class="aspect-square bg-gradient-to-br from-gray-100 to-gray-200 rounded-xl flex items-center justify-center overflow-hidden">
             <img
-              :src="product.image_url"
+              :src="proxyImageUrl(product.image_url)"
               :alt="product.name"
               referrerpolicy="no-referrer"
               class="w-full h-full object-cover"
@@ -49,12 +49,12 @@
             <span v-else class="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-teal-50 text-teal-700 border border-teal-200">Tokopedia</span>
           </div>
           <div class="flex items-end gap-3 mb-6">
-            <span class="text-4xl font-bold text-accent">Rp {{ product.price.toLocaleString('id-ID') }}</span>
+            <span class="text-4xl font-bold text-accent">Rp {{ (product.price || 0).toLocaleString('id-ID') }}</span>
           </div>
           <div class="grid grid-cols-2 gap-6 mb-8 pb-8 border-b border-border-light">
             <div>
               <p class="text-sm text-text-secondary mb-1">Total Terjual</p>
-              <p class="text-2xl font-bold text-primary">{{ product.sold_count.toLocaleString('id-ID') }} unit</p>
+              <p class="text-2xl font-bold text-primary">{{ (product.sold_count || 0).toLocaleString('id-ID') }} unit</p>
             </div>
             <div>
               <p class="text-sm text-text-secondary mb-1">Rating</p>
@@ -293,6 +293,14 @@
       </div>
 
       </template>
+
+      <div v-else class="bg-bg-card rounded-2xl border border-border-light p-12 text-center">
+        <h3 class="text-lg font-semibold text-primary mb-2">Data Produk Tidak Tersedia</h3>
+        <p class="text-sm text-text-secondary mb-4">Silakan kembali ke dasbor atau muat ulang halaman.</p>
+        <router-link to="/dashboard" class="inline-flex items-center px-4 py-2 bg-accent text-white text-sm font-semibold rounded-lg">
+          Kembali ke Dasbor
+        </router-link>
+      </div>
     </main>
 
     <footer class="pt-6 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] text-center text-xs text-text-muted border-t border-border-light bg-bg-card">
@@ -426,22 +434,34 @@ const renderChart = async () => {
 }
 
 const loadProduct = async (id) => {
+  if (!id || id === 'undefined') {
+    error.value = 'ID produk tidak valid.'
+    isLoading.value = false
+    return
+  }
   isLoading.value = true
   error.value = null
   try {
     const res = await api.get(`/products/${id}`)
+    if (!res.data || !res.data.product) {
+      error.value = 'Data produk tidak ditemukan.'
+      return
+    }
     product.value = res.data.product
     chartData.value = res.data.chart_data || []
     allCompetitors.value = res.data.competitors || []
     productReviews.value = res.data.reviews || []
     competitorPage.value = 0
   } catch (e) {
-    error.value = e.response?.data?.detail || 'Gagal memuat data produk'
+    const detail = e.response?.data?.detail
+    error.value = Array.isArray(detail) ? detail.map(d => d.msg).join(', ') : (detail || 'Gagal memuat data produk')
   } finally {
     isLoading.value = false
   }
-  await nextTick()
-  renderChart()
+  if (product.value) {
+    await nextTick()
+    renderChart()
+  }
 }
 
 watch(() => route.params.id, async (newId) => {
