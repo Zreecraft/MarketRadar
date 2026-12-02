@@ -30,8 +30,8 @@ class UserRegister(BaseModel):
     @field_validator("password")
     @classmethod
     def _valid_password(cls, v: str) -> str:
-        if not v or len(v) < 8 or len(v) > 128:
-            raise ValueError("Kata sandi minimal 8 karakter dan maksimal 128 karakter")
+        if not v or len(v) < 8 or len(v.encode("utf-8")) > 72:
+            raise ValueError("Kata sandi minimal 8 karakter dan maksimal 72 byte")
         return v
 
 
@@ -310,6 +310,22 @@ class ScrapeRequest(BaseModel):
 class ReportRequest(BaseModel):
     error_type: str
     details: str
+
+    @field_validator("error_type")
+    @classmethod
+    def _valid_err_type(cls, v: str) -> str:
+        v = (v or "").strip()
+        if not v or len(v) > 80:
+            raise ValueError("Jenis laporan harus 1 hingga 80 karakter")
+        return v
+
+    @field_validator("details")
+    @classmethod
+    def _valid_details(cls, v: str) -> str:
+        v = (v or "").strip()
+        if len(v) < 5 or len(v) > 2000:
+            raise ValueError("Detail laporan minimal 5 karakter dan maksimal 2000 karakter")
+        return v
 
 
 class ReviewSummaryResponse(BaseModel):

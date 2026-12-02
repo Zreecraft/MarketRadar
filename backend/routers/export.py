@@ -640,7 +640,9 @@ def export_excel(
         del writer.book["Sheet"]
 
     buffer.seek(0)
-    filename = f"MarketRadar_{(search.keyword or 'export').replace(' ', '_')}.xlsx"
+    import re
+    safe_kw = re.sub(r"[^A-Za-z0-9_-]+", "_", search.keyword or "export").strip("_") or "export"
+    filename = f"MarketRadar_{safe_kw[:60]}.xlsx"
 
     return StreamingResponse(
         buffer,

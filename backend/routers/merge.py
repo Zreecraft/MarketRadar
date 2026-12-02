@@ -16,22 +16,23 @@ def merge_searches(
     db: Session = Depends(get_db),
     user: User = Depends(require_auth),
 ):
-    if len(data.search_ids) < 2:
+    unique_ids = list(dict.fromkeys(data.search_ids))
+    if len(unique_ids) < 2:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Minimal 2 keyword harus dipilih untuk digabung"
+            detail="Minimal 2 keyword berbeda harus dipilih untuk digabung"
         )
 
     searches = (
         db.query(SearchHistory)
         .filter(
-            SearchHistory.id.in_(data.search_ids),
+            SearchHistory.id.in_(unique_ids),
             SearchHistory.user_id == user.id,
         )
         .all()
     )
 
-    if len(searches) != len(data.search_ids):
+    if len(searches) != len(unique_ids):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Beberapa riwayat pencarian tidak ditemukan"
@@ -169,9 +170,9 @@ def export_merged_excel(
     avg_price = sum(prices) // len(prices) if prices else 0
     ratings = [p.rating for p in merged_products if p.rating and p.rating > 0]
     avg_rating = sum(ratings) / len(ratings) if ratings else 0
+    unique_shops = set(p.shop_name for p in merged_products if p.shop_name)
     velocities = [p.velocity for p in merged_products if p.velocity and p.velocity != "0%/jam"]
     top_velocity = velocities[0] if velocities else "0%/jam"
-    unique_shops = set(p.shop_name for p in merged_products if p.shop_name)
 
     budget = [p for p in merged_products if (p.price or 0) < 150000]
     mid = [p for p in merged_products if 150000 <= (p.price or 0) <= 500000]
