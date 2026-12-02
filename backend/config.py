@@ -4,10 +4,21 @@ from dotenv import load_dotenv
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 load_dotenv(os.path.join(BASE_DIR, ".env"))
 
-DATABASE_URL = f"sqlite:///{os.path.join(BASE_DIR, 'marketradar.db')}"
-DATABASE_URL_ASYNC = f"sqlite+aiosqlite:///{os.path.join(BASE_DIR, 'marketradar.db')}"
+_default_sqlite = f"sqlite:///{os.path.join(BASE_DIR, 'marketradar.db')}"
+_raw_db_url = os.getenv("DATABASE_URL", "").strip()
+if _raw_db_url.startswith("postgres://"):
+    _raw_db_url = "postgresql://" + _raw_db_url[len("postgres://"):]
+DATABASE_URL = _raw_db_url or _default_sqlite
+IS_SQLITE = DATABASE_URL.startswith("sqlite")
+DATABASE_URL_ASYNC = (
+    f"sqlite+aiosqlite:///{os.path.join(BASE_DIR, 'marketradar.db')}"
+    if IS_SQLITE
+    else DATABASE_URL.replace("postgresql://", "postgresql+asyncpg://", 1)
+)
 
 SECRET_KEY = os.getenv("SECRET_KEY", "change-me-in-production")
+if SECRET_KEY in ("change-me-in-production", "marketradar-super-secret-key-2024-change-in-production"):
+    print("[Config] PERINGATAN: SECRET_KEY masih memakai nilai default! Ganti di .env sebelum production.")
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7
 

@@ -17,6 +17,10 @@ RETENTION_DAYS = 30
 
 def backup_database() -> str | None:
     """Buat backup database. Mengembalikan path backup, atau None jika gagal/tidak ada DB."""
+    from config import IS_SQLITE
+    if not IS_SQLITE:
+        print("[Backup] Non-SQLite database aktif, auto-backup file SQLite dilewati.")
+        return None
     if not os.path.exists(DB_PATH):
         print("[Backup] DB tidak ditemukan, skip backup:", DB_PATH)
         return None
