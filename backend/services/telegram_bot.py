@@ -166,7 +166,7 @@ async def _handle_message(client: httpx.AsyncClient, message: dict) -> None:
             chat_id,
             f"Sedang mencari <code>{html.escape(arg)}</code> di {label}...",
         )
-        res = await asyncio.to_thread(scrape_search, arg, 5, "default", mp)
+        res = await asyncio.to_thread(scrape_search, arg, 5, "8", mp)
         reply = _format_products_reply(arg, mp, res)
         await _send_reply(client, chat_id, reply)
         return

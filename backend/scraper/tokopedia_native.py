@@ -399,7 +399,9 @@ def search_products(keyword: str, limit: int = 10, sort_by: str = "default") -> 
     safe_limit = min(max(limit, 1), 20)
     referer = f"{SEARCH_PAGE}?q={quote(keyword)}&st="
     rows = max(40, safe_limit)
-    params = f"q={quote(keyword)}&page=1&rows={rows}&device=desktop&source=search_product"
+    ob_map = {"default": "23", "8": "5", "best": "5", "5": "9"}
+    ob = ob_map.get(sort_by, "23")
+    params = f"q={quote(keyword)}&page=1&rows={rows}&ob={ob}&device=desktop&source=search_product"
 
     body = _gql("SearchProductV5Query", SEARCH_QUERY, {"params": params}, referer)
     node = (body.get("data") or {}).get("searchProductV5") or {}

@@ -92,7 +92,7 @@ def _step1_tiktok_search(keyword: str, limit: int) -> list:
     run_input = {
         "country_code": "ID",
         "keyword": keyword,
-        "limit": min(max(limit, 1), 20),
+        "limit": 10,  # Actor ukNOBkY1TUxHNE8os membatasi limit <= 10
         "page": 1,
     }
 
@@ -127,7 +127,7 @@ def _step1_tiktok_search(keyword: str, limit: int) -> list:
             if not items and run_status in ("FAILED", "TIMED-OUT", "ABORTED"):
                 raise RuntimeError(f"TikTok Shop actor gagal (status={run_status})")
             print(f"[TikTokSearch] Got {len(items)} products")
-            return items[:limit]
+            return items
         except Exception as e:
             last_error = e
             err_msg = str(e)
@@ -149,7 +149,11 @@ def _step1_tiktok_search(keyword: str, limit: int) -> list:
 def _map_tiktok_product(item: dict) -> dict:
     pid = str(item.get("product_id") or "")
     name = _clean_title(item.get("product_name") or item.get("product_title") or "")
-    price = _parse_price(item.get("real_price") or item.get("min_price") or item.get("avg_price"))
+    price = (
+        _parse_price(item.get("real_price"))
+        or _parse_price(item.get("min_price"))
+        or _parse_price(item.get("avg_price"))
+    )
     sold = _parse_compact_count(item.get("total_sale_cnt") or item.get("total_sale_30d_cnt"))
     rating = _parse_rating(item.get("product_rating"))
     reviews = _parse_compact_count(item.get("review_count"))
@@ -205,7 +209,6 @@ def scrape_search_tiktok(keyword: str, user_limit: int = 10, sort_by: str = "def
             return {**empty, "error": "Tidak ada produk ditemukan dari TikTok Shop."}
 
         products = [_map_tiktok_product(it) for it in raw_items if it.get("product_name") or it.get("product_title")]
-        products = products[:safe_limit]
 
         if sort_by == "8":
             products.sort(key=lambda p: p.get("sold_count", 0) or 0, reverse=True)
@@ -220,6 +223,8 @@ def scrape_search_tiktok(keyword: str, user_limit: int = 10, sort_by: str = "def
             products.sort(key=lambda p: p.get("_score", 0), reverse=True)
             for p in products:
                 p.pop("_score", None)
+
+        products = products[:safe_limit]
 
         total_sold = sum(p.get("sold_count", 0) or 0 for p in products)
         prices = [p.get("price", 0) or 0 for p in products if p.get("price", 0) > 0]
