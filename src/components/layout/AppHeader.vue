@@ -43,7 +43,7 @@
                 <p class="text-[11px] text-text-secondary">Ketik <code class="bg-gray-100 px-1 rounded">/cari &lt;keyword&gt;</code> di chat</p>
               </div>
               <a
-                href="https://web.telegram.org/a/#@MarketRadarIDBot"
+                href="https://web.telegram.org/k/#@MarketRadarIDBot"
                 target="_blank"
                 rel="noopener noreferrer"
                 @click="showTelegramMenu = false"
