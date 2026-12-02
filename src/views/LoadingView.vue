@@ -12,11 +12,21 @@
         <svg v-else class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
           <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
         </svg>
-        {{ crawlError ? 'Data Belum Dapat Diambil' : partialWarning ? 'Sebagian Data Berhasil Dimuat' : 'Menganalisis Pasar...' }}
+        {{ crawlError ? (mp === 'shopee' ? 'Shopee Tidak Dapat Diakses' : 'Data Belum Dapat Diambil') : partialWarning ? 'Sebagian Data Berhasil Dimuat' : 'Menganalisis Pasar...' }}
       </div>
 
       <div class="text-center max-w-lg">
-        <div class="relative w-32 h-32 mx-auto mb-10">
+        <!-- Lingkaran Silang Merah saat gagal -->
+        <div v-if="crawlError" class="relative w-32 h-32 mx-auto mb-10 flex items-center justify-center rounded-full bg-red-50 border-4 border-red-200">
+          <div class="w-20 h-20 rounded-full bg-red-100 flex items-center justify-center">
+            <svg class="w-12 h-12 text-red-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </div>
+        </div>
+
+        <!-- Radar muter saat masih proses -->
+        <div v-else class="relative w-32 h-32 mx-auto mb-10">
           <div class="absolute inset-0 border-4 border-accent/20 rounded-full"></div>
           <div class="absolute inset-2 border-4 border-accent/40 rounded-full animate-radar-pulse"></div>
           <div class="absolute inset-4 border-4 border-accent/60 rounded-full"></div>
@@ -33,15 +43,20 @@
 
         <!-- Notifikasi jelas saat gagal / terblokir -->
         <div v-if="crawlError" class="mb-8 rounded-xl border border-red-200 bg-red-50 p-5 text-left">
-          <p class="text-sm font-semibold text-red-800 mb-1.5">Ada kendala saat mengambil data</p>
-          <p class="text-sm text-red-700 leading-relaxed mb-4">{{ crawlError }}</p>
+          <p class="text-sm font-semibold text-red-800 mb-1.5">
+            {{ mp === 'shopee' ? 'Shopee tidak dapat mengambil data saat ini' : 'Ada kendala saat mengambil data' }}
+          </p>
+          <p class="text-sm text-red-700 leading-relaxed mb-3">{{ crawlError }}</p>
+          <p v-if="mp !== 'tokopedia'" class="text-xs font-medium text-red-800 bg-red-100/70 rounded-lg px-3 py-2 mb-4">
+            Saran: Silakan pindah pencarian ke <strong>Tokopedia</strong> untuk mendapatkan hasil yang stabil.
+          </p>
           <div class="flex flex-wrap items-center gap-3">
             <button
               v-if="mp !== 'tokopedia'"
               @click="retryWithTokopedia"
               class="px-4 py-2.5 bg-accent hover:bg-accent-hover text-white text-xs font-semibold rounded-lg transition-all shadow-sm"
             >
-              Coba Cari di Tokopedia
+              Pindah ke Tokopedia
             </button>
             <button
               @click="router.push('/')"
@@ -104,6 +119,13 @@
     <footer class="pt-6 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] text-center text-xs text-text-muted border-t border-border-light bg-bg-card">
       <p>&copy; 2024 MarketRadar. All rights reserved.</p>
     </footer>
+
+    <ToastNotification
+      :show="toastShow"
+      :message="toastMessage"
+      type="error"
+      @dismiss="toastShow = false"
+    />
   </div>
 </template>
 
@@ -111,6 +133,7 @@
 import { ref, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import AppHeader from '../components/layout/AppHeader.vue'
+import ToastNotification from '../components/ToastNotification.vue'
 import { useSearchStore, formatFriendlyError } from '../stores/search'
 
 const router = useRouter()
@@ -121,6 +144,8 @@ const currentStatus = ref('Menghubungkan ke marketplace...')
 const currentSubstatus = ref('Sedang mengambil data produk secara real-time')
 const crawlError = ref('')
 const partialWarning = ref('')
+const toastShow = ref(false)
+const toastMessage = ref('')
 
 const mp = ref(searchStore.currentSearch?.marketplace || 'tokopedia')
 const isAll = ref(mp.value === 'all')
@@ -185,9 +210,13 @@ const runCrawl = async (targetMp) => {
   if (productCount === 0) {
     progress.value = 100
     platforms.value[0].status = 'pending'
-    currentStatus.value = `Data "${keyword}" belum bisa dimuat`
-    currentSubstatus.value = `${mpLabel} tidak mengembalikan hasil untuk pencarian ini.`
+    currentStatus.value = `Data "${keyword}" di ${mpLabel} tidak bisa diambil`
+    currentSubstatus.value = `${mpLabel} sedang tidak bisa diakses atau tidak ada produk yang cocok.`
     crawlError.value = friendlyErr || 'Produk tidak ditemukan atau marketplace sedang sibuk. Silakan coba lagi.'
+    toastMessage.value = targetMp === 'shopee'
+      ? 'Shopee tidak dapat diakses saat ini. Disarankan pindah ke Tokopedia.'
+      : crawlError.value
+    toastShow.value = true
     return
   }
 
