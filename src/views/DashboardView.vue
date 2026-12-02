@@ -163,17 +163,17 @@
           <button
             v-if="!searchStore.isMerged && searchStore.currentSearch?.id"
             @click="handleSync"
-            :disabled="searchStore.isSyncing"
+            :disabled="searchStore.isSyncingId(searchStore.currentSearch?.id)"
             class="inline-flex items-center gap-2 px-4 py-2 bg-accent hover:bg-accent-hover text-white text-sm font-semibold rounded-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-sm hover:shadow-md"
           >
-            <svg v-if="!searchStore.isSyncing" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <svg v-if="!searchStore.isSyncingId(searchStore.currentSearch?.id)" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
             </svg>
             <svg v-else class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
               <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
               <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
             </svg>
-            {{ searchStore.isSyncing ? 'Syncing...' : 'Sync Data' }}
+            {{ searchStore.isSyncingId(searchStore.currentSearch?.id) ? 'Syncing...' : 'Sync Data' }}
           </button>
           <select
             v-if="!searchStore.isMerged && searchStore.currentSearch?.id"
@@ -607,18 +607,17 @@ const updateLastRefresh = () => {
 }
 
 const handleSync = async () => {
-  if (!searchStore.currentSearch?.id) return
+  const sid = searchStore.currentSearch?.id
+  if (!sid) return
   try {
-    const res = await searchStore.syncSearch(searchStore.currentSearch.id, syncMarketplace.value)
-    updateLastRefresh()
-    if (res?.scraper_error) {
-      showToast(formatFriendlyError(res.scraper_error), 'error')
-    } else {
-      showToast('Data berhasil disinkronkan!', 'success')
+    const res = await searchStore.syncSearch(sid, syncMarketplace.value, {
+      label: searchStore.currentSearch?.keyword || '',
+    })
+    if (res) {
+      updateLastRefresh()
     }
-  } catch (e) {
-    const msg = e.response?.data?.detail || 'Gagal sync data. Coba lagi nanti.'
-    showToast(msg, 'error')
+  } catch {
+    // Error sudah ditampilkan lewat GlobalSyncBanner
   }
 }
 

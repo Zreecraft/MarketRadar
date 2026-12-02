@@ -307,9 +307,9 @@ const searchQuery = ref('')
 const filterCategory = ref('')
 const isSavingAutoCrawl = ref(false)
 const autoSyncSaved = ref(false)
-const syncingAll = ref(false)
+const syncingAll = computed(() => searchStore.batchSyncState.active)
 const merging = ref(false)
-const syncProgress = ref('')
+const syncProgress = computed(() => `${searchStore.batchSyncState.completed}/${searchStore.batchSyncState.total}`)
 const syncResult = ref(null)
 const selectedIds = ref([])
 // '' = "Marketplace Tersimpan": sync batch memakai marketplace masing-masing
@@ -375,37 +375,16 @@ const toggleSelectAll = () => {
 const syncSelected = async () => {
   if (selectedIds.value.length === 0) return
   if (syncingAll.value) return
-  syncingAll.value = true
   syncResult.value = null
 
-  const total = selectedIds.value.length
   const idsToSync = [...selectedIds.value]
-  let completed = 0
-  let synced = 0
-  let failed = 0
+  selectedIds.value = []
 
-  syncProgress.value = `0/${total}`
-
-  const promises = idsToSync.map(async (id) => {
-    try {
-      await searchStore.syncSearch(id, syncMarketplace.value)
-      synced++
-    } catch (e) {
-      failed++
-    } finally {
-      completed++
-      syncProgress.value = `${completed}/${total}`
-    }
-  })
-
-  await Promise.allSettled(promises)
-
+  const { synced, failed, total } = await searchStore.syncBatch(idsToSync, syncMarketplace.value)
   syncResult.value = {
     success: failed === 0,
     message: `Sync selesai: ${synced} berhasil, ${failed} gagal dari ${total} keyword.`
   }
-  selectedIds.value = []
-  syncingAll.value = false
   setTimeout(() => { syncResult.value = null }, 5000)
 }
 

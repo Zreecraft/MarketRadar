@@ -42,7 +42,37 @@ export const useSearchStore = defineStore('search', () => {
   const currentChartData = ref([])
   const isLoading = ref(false)
   const syncCount = ref(0)
+  const syncingIds = ref([])
   const isSyncing = computed(() => syncCount.value > 0)
+  const batchSyncState = ref({ active: false, completed: 0, total: 0 })
+  const syncNotice = ref(null)
+  let _syncNoticeTimer = null
+
+  function isSyncingId(id) {
+    return id != null && syncingIds.value.includes(id)
+  }
+
+  function clearSyncNotice() {
+    if (_syncNoticeTimer) {
+      clearTimeout(_syncNoticeTimer)
+      _syncNoticeTimer = null
+    }
+    syncNotice.value = null
+  }
+
+  function _setSyncNotice(type, message, autoClearMs = 0) {
+    if (_syncNoticeTimer) {
+      clearTimeout(_syncNoticeTimer)
+      _syncNoticeTimer = null
+    }
+    syncNotice.value = { type, message, id: Date.now() }
+    if (autoClearMs > 0) {
+      _syncNoticeTimer = setTimeout(() => {
+        syncNotice.value = null
+        _syncNoticeTimer = null
+      }, autoClearMs)
+    }
+  }
   const error = ref(null)
   const scraperError = ref(null)
   const historyError = ref(false)
@@ -161,27 +191,96 @@ export const useSearchStore = defineStore('search', () => {
     currentSearch.value = search
   }
 
-  async function syncSearch(searchId, marketplace = '') {
+  async function syncSearch(searchId, marketplace = '', options = {}) {
+    const { silentNotice = false, label = '' } = options
+    if (isSyncingId(searchId)) {
+      if (!silentNotice) {
+        _setSyncNotice('running', 'Sinkronisasi sedang dijalankan, mohon tunggu...')
+      }
+      return null
+    }
+    syncingIds.value = [...syncingIds.value, searchId]
     syncCount.value++
+    if (!silentNotice) {
+      const targetText = label ? `untuk "${label}" ` : ''
+      _setSyncNotice('running', `Sinkronisasi ${targetText}sedang dijalankan...`)
+    }
     try {
       console.log('[Sync] Syncing search:', searchId, 'marketplace:', marketplace || 'default')
       const body = marketplace ? { marketplace } : {}
       const res = await api.post(`/search/${searchId}/sync`, body)
       console.log('[Sync] Response:', res.data)
-      currentProducts.value = res.data.products
-      currentMetrics.value = res.data.metrics
-      currentChartData.value = res.data.chart_data
-      scraperError.value = res.data.scraper_error || null
+      if (currentSearch.value?.id === searchId) {
+        currentProducts.value = res.data.products
+        currentMetrics.value = res.data.metrics
+        currentChartData.value = res.data.chart_data
+        scraperError.value = res.data.scraper_error || null
+      }
       lastSyncTime.value = new Date().toISOString()
       await fetchHistory()
+      if (!silentNotice) {
+        if (res.data?.scraper_error) {
+          _setSyncNotice('error', formatFriendlyError(res.data.scraper_error), 6000)
+        } else {
+          const count = res.data?.products?.length ?? 0
+          _setSyncNotice('success', `Sinkronisasi telah selesai (${count} produk diperbarui).`, 5000)
+        }
+      }
       return res.data
     } catch (e) {
       const msg = e.response?.data?.detail || 'Gagal melakukan sync data.'
       console.error('[Sync] Error:', msg)
+      if (!silentNotice) {
+        _setSyncNotice('error', `Sinkronisasi gagal: ${msg}`, 6000)
+      }
       throw e
     } finally {
-      syncCount.value--
+      syncingIds.value = syncingIds.value.filter(id => id !== searchId)
+      syncCount.value = Math.max(0, syncCount.value - 1)
     }
+  }
+
+  async function syncBatch(idsToSync, marketplace = '') {
+    if (!idsToSync?.length || batchSyncState.value.active) {
+      return { synced: 0, failed: 0, total: 0 }
+    }
+    const total = idsToSync.length
+    let completed = 0
+    let synced = 0
+    let failed = 0
+
+    batchSyncState.value = { active: true, completed: 0, total }
+    _setSyncNotice('running', `Sinkronisasi batch sedang dijalankan (0/${total})...`)
+
+    const promises = idsToSync.map(async (id) => {
+      try {
+        const res = await syncSearch(id, marketplace, { silentNotice: true })
+        if (res?.scraper_error) {
+          failed++
+        } else {
+          synced++
+        }
+      } catch (e) {
+        failed++
+      } finally {
+        completed++
+        batchSyncState.value = { active: true, completed, total }
+        _setSyncNotice('running', `Sinkronisasi batch sedang dijalankan (${completed}/${total})...`)
+      }
+    })
+
+    await Promise.allSettled(promises)
+    batchSyncState.value = { active: false, completed, total }
+
+    if (failed === 0) {
+      _setSyncNotice('success', `Sinkronisasi telah selesai (${synced}/${total} keyword berhasil).`, 5000)
+    } else if (synced === 0) {
+      _setSyncNotice('error', `Sinkronisasi gagal (${failed}/${total} keyword gagal).`, 6000)
+    } else {
+      _setSyncNotice('error', `Sinkronisasi selesai sebagian: ${synced} berhasil, ${failed} gagal.`, 6000)
+    }
+
+    return { synced, failed, total }
   }
 
   async function mergeSearches(searchIds) {
@@ -319,6 +418,11 @@ export const useSearchStore = defineStore('search', () => {
     currentChartData,
     isLoading,
     isSyncing,
+    syncingIds,
+    isSyncingId,
+    batchSyncState,
+    syncNotice,
+    clearSyncNotice,
     error,
     scraperError,
     historyError,
@@ -337,6 +441,7 @@ export const useSearchStore = defineStore('search', () => {
     clearError,
     setCurrentSearch,
     syncSearch,
+    syncBatch,
     mergeSearches,
     clearMerge,
     fetchReviewSummary,
