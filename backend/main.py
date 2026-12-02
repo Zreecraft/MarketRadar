@@ -12,7 +12,7 @@ import httpx
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from database import engine, Base
-from models import User, SearchHistory, Product, Review, ProductSnapshot
+from models import User, SearchHistory, Product, Review, ProductSnapshot, PasswordResetToken
 from routers import auth, search, history, products, reports, export, admin, merge
 from services.ratelimit import limiter
 from services.scheduler import init_scheduler, shutdown_scheduler

@@ -52,3 +52,11 @@ APIFY_DAILY_BUDGET = int(os.getenv("APIFY_DAILY_BUDGET", "500"))
 APIFY_DAILY_WARN = float(os.getenv("APIFY_DAILY_WARN", "0.8"))
 # Jitter antar-user auto-crawl (detik) supaya banyak user di jam sama tidak menumpuk
 SYNC_JITTER_MAX_SECONDS = int(os.getenv("SYNC_JITTER_MAX_SECONDS", "10"))
+
+# --- Google OAuth & SMTP (opsional untuk Login Google & Lupa Sandi) ---
+GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "").strip()
+SMTP_HOST = os.getenv("SMTP_HOST", "").strip()
+SMTP_PORT = int(os.getenv("SMTP_PORT", "587") or 587)
+SMTP_USER = os.getenv("SMTP_USER", "").strip()
+SMTP_PASS = os.getenv("SMTP_PASS", "").strip()
+SMTP_FROM = os.getenv("SMTP_FROM", "").strip() or SMTP_USER

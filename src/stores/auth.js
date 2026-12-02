@@ -41,6 +41,27 @@ export const useAuthStore = defineStore('auth', () => {
     return res.data
   }
 
+  async function getAuthConfig() {
+    const res = await api.get('/auth/config')
+    return res.data
+  }
+
+  async function loginWithGoogle(credential) {
+    const res = await api.post('/auth/google', { credential })
+    _saveAuth(res.data.access_token, res.data.user)
+    return res.data
+  }
+
+  async function forgotPassword(email) {
+    const res = await api.post('/auth/forgot-password', { email })
+    return res.data
+  }
+
+  async function resetPassword(email, code, new_password) {
+    const res = await api.post('/auth/reset-password', { email, code, new_password })
+    return res.data
+  }
+
   function setAuth(userData, userToken) {
     _saveAuth(userToken, userData)
   }
@@ -55,5 +76,19 @@ export const useAuthStore = defineStore('auth', () => {
     localStorage.removeItem('userRole')
   }
 
-  return { user, token, isAuthenticated, userRole, isAdmin, login, register, setAuth, logout }
+  return {
+    user,
+    token,
+    isAuthenticated,
+    userRole,
+    isAdmin,
+    login,
+    register,
+    getAuthConfig,
+    loginWithGoogle,
+    forgotPassword,
+    resetPassword,
+    setAuth,
+    logout,
+  }
 })

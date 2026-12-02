@@ -122,3 +122,15 @@ class ProductCache(Base):
     detail_json = Column(Text, default="")
     reviews_json = Column(Text, default="")
     last_fetch = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class PasswordResetToken(Base):
+    """Token OTP reset kata sandi (disimpan dalam bentuk hash SHA-256, berlaku 15 menit)."""
+    __tablename__ = "password_reset_tokens"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    token_hash = Column(String(64), nullable=False, index=True)
+    used = Column(Boolean, default=False)
+    expires_at = Column(DateTime, nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))

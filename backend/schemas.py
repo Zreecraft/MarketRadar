@@ -45,6 +45,59 @@ class UserLogin(BaseModel):
         return (v or "").strip().lower()
 
 
+class GoogleAuthRequest(BaseModel):
+    credential: str
+
+    @field_validator("credential")
+    @classmethod
+    def _valid_cred(cls, v: str) -> str:
+        v = (v or "").strip()
+        if not v or len(v) > 4096:
+            raise ValueError("Token Google tidak valid")
+        return v
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: str
+
+    @field_validator("email")
+    @classmethod
+    def _valid_forgot_email(cls, v: str) -> str:
+        v = (v or "").strip().lower()
+        if not _EMAIL_RE.match(v) or len(v) > 255:
+            raise ValueError("Format email tidak valid")
+        return v
+
+
+class ResetPasswordRequest(BaseModel):
+    email: str
+    code: str
+    new_password: str
+
+    @field_validator("email")
+    @classmethod
+    def _valid_reset_email(cls, v: str) -> str:
+        v = (v or "").strip().lower()
+        if not _EMAIL_RE.match(v) or len(v) > 255:
+            raise ValueError("Format email tidak valid")
+        return v
+
+    @field_validator("code")
+    @classmethod
+    def _valid_code(cls, v: str) -> str:
+        v = (v or "").strip()
+        if not v or len(v) < 6 or len(v) > 32:
+            raise ValueError("Kode verifikasi tidak valid")
+        return v
+
+    @field_validator("new_password")
+    @classmethod
+    def _valid_new_pwd(cls, v: str) -> str:
+        if not v or len(v) < 8 or len(v.encode("utf-8")) > 72:
+            raise ValueError("Kata sandi minimal 8 karakter dan maksimal 72 byte")
+        return v
+
+
 class UserResponse(BaseModel):
     id: int
     email: str

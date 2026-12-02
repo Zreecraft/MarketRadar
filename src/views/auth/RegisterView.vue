@@ -127,7 +127,7 @@
                   required
                 />
                 <span class="text-sm text-text-secondary group-hover:text-primary transition-colors leading-relaxed">
-                  Saya menyetujui <a href="#" class="text-accent hover:text-accent-hover font-medium">Syarat & Ketentuan</a> serta <a href="#" class="text-accent hover:text-accent-hover font-medium">Kebijakan Privasi</a> MarketRadar.
+                  Saya menyetujui <button type="button" @click="legalModal = 'terms'" class="text-accent hover:text-accent-hover font-medium underline">Syarat & Ketentuan</button> serta <button type="button" @click="legalModal = 'privacy'" class="text-accent hover:text-accent-hover font-medium underline">Kebijakan Privasi</button> MarketRadar.
                 </span>
               </label>
             </div>
@@ -177,6 +177,35 @@
         </div>
       </div>
     </main>
+
+    <!-- Modal Syarat & Ketentuan / Kebijakan Privasi -->
+    <div v-if="legalModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+      <div class="w-full max-w-lg bg-bg-card rounded-2xl border border-border-light shadow-2xl p-6 md:p-8 max-h-[80vh] flex flex-col">
+        <div class="flex items-center justify-between mb-4">
+          <h2 class="text-xl font-bold text-primary">
+            {{ legalModal === 'terms' ? 'Syarat & Ketentuan MarketRadar' : 'Kebijakan Privasi MarketRadar' }}
+          </h2>
+          <button type="button" @click="legalModal = ''" class="text-text-muted hover:text-primary">
+            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+          </button>
+        </div>
+        <div class="overflow-y-auto text-sm text-text-secondary space-y-3 leading-relaxed pr-1">
+          <template v-if="legalModal === 'terms'">
+            <p>1. MarketRadar menyediakan layanan riset dan pemantauan tren produk e-commerce secara wajar sesuai batas kuota yang ditetapkan.</p>
+            <p>2. Pengguna dilarang menyalahgunakan fitur pencarian otomatis atau melakukan permintaan berlebih yang mengganggu stabilitas layanan.</p>
+            <p>3. Ketersediaan data dari marketplace pihak ketiga (seperti Tokopedia atau Shopee) bergantung pada kebijakan akses masing-masing platform.</p>
+          </template>
+          <template v-else>
+            <p>1. MarketRadar menyimpan data akun (nama, email, dan kata sandi terenkripsi bcrypt) serta riwayat pencarian yang Anda buat untuk menampilkan dasbor dan laporan.</p>
+            <p>2. Kata sandi Anda tidak pernah disimpan dalam bentuk teks biasa dan tidak dibagikan kepada pihak ketiga.</p>
+            <p>3. Anda dapat menghapus riwayat pencarian kapan saja melalui halaman Arsip & Pusat Data.</p>
+          </template>
+        </div>
+        <div class="mt-6 flex justify-end">
+          <button type="button" @click="legalModal = ''" class="px-5 py-2 bg-accent hover:bg-accent-hover text-white text-sm font-semibold rounded-xl">Mengerti</button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -195,6 +224,7 @@ const showPassword = ref(false)
 const agreeTerms = ref(false)
 const isLoading = ref(false)
 const errorMsg = ref('')
+const legalModal = ref('')
 
 const passwordStrength = computed(() => {
   const pwd = password.value
