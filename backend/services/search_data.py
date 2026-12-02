@@ -33,7 +33,7 @@ def _covered_sources(result: dict, marketplace: str, source: str) -> set:
         else:
             # fallback untuk cache lama tanpa status: sumber yang terwakili
             covered = {(p.get("marketplace") or "tokopedia") for p in result.get("products", [])}
-        return covered & {"tokopedia", "shopee"}
+        return covered & {"tokopedia", "shopee", "tiktok"}
     return {marketplace}
 
 
@@ -65,7 +65,7 @@ def apply_scrape_to_search(db, search, result: dict, marketplace: str, source: s
         url = p_data.get("shopee_url", "")
         scraped_urls.add(url)
         product_marketplace = p_data.get("marketplace") or (
-            "shopee" if "shopee" in (url or "") else "tokopedia"
+            "shopee" if "shopee" in (url or "") else ("tiktok" if "tiktok.com" in (url or "") else "tokopedia")
         )
 
         if url in existing_map:
@@ -128,6 +128,7 @@ def apply_scrape_to_search(db, search, result: dict, marketplace: str, source: s
         avg_price = sum(prices) // len(prices) if prices else 0
         n_topo = sum(1 for p in products_after if (p.marketplace or "tokopedia") == "tokopedia")
         n_shopee = sum(1 for p in products_after if (p.marketplace or "") == "shopee")
+        n_tiktok = sum(1 for p in products_after if (p.marketplace or "") == "tiktok")
 
         search.total_products = len(products_after)
         search.avg_price = avg_price
@@ -141,6 +142,7 @@ def apply_scrape_to_search(db, search, result: dict, marketplace: str, source: s
             "market_volume": str(total_sold),
             "total_tokopedia": n_topo,
             "total_shopee": n_shopee,
+            "total_tiktok": n_tiktok,
         }
 
     return info
@@ -181,10 +183,13 @@ def build_search_chart_data(db, keyword: str, marketplace: str, products: list) 
 
     if mp == "all":
         topo_dicts = [p for p in product_dicts if p["marketplace"] == "tokopedia"]
+        tiktok_dicts = [p for p in product_dicts if p["marketplace"] == "tiktok"]
         shopee_dicts = [p for p in product_dicts if p["marketplace"] == "shopee"]
         chart_data_raw = []
         if topo_dicts:
             chart_data_raw += generate_chart_data(keyword, topo_dicts, marketplace="tokopedia")
+        if tiktok_dicts:
+            chart_data_raw += generate_chart_data(keyword, tiktok_dicts, marketplace="tiktok")
         if shopee_dicts:
             chart_data_raw += generate_chart_data(keyword, shopee_dicts, marketplace="shopee")
         return [ChartDataPoint(**d) for d in chart_data_raw]

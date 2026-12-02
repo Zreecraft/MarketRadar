@@ -25,6 +25,7 @@ from config import (
 
 _tokopedia_sem = threading.BoundedSemaphore(MAX_TOKO_CONCURRENCY)
 _shopee_sem = threading.BoundedSemaphore(MAX_SHOPEE_CONCURRENCY)
+_tiktok_sem = threading.BoundedSemaphore(MAX_SHOPEE_CONCURRENCY)
 
 _lock = threading.Lock()
 _inflight = {}  # dedupe_key -> Future
@@ -34,13 +35,14 @@ _inflight = {}  # dedupe_key -> Future
 def marketplace_limiter(marketplace):
     """
     Batasi concurrent scrape per sumber.
-    Urutan akuisisi SELALU tokopedia -> shopee untuk menghindari deadlock
-    (penting untuk marketplace='all' yang mengunci keduanya).
+    Urutan akuisisi SELALU tokopedia -> tiktok -> shopee untuk menghindari deadlock.
     """
     order = []
     if marketplace in ("tokopedia", "all"):
         order.append(_tokopedia_sem)
-    if marketplace in ("shopee", "all"):
+    if marketplace in ("tiktok", "all"):
+        order.append(_tiktok_sem)
+    if marketplace == "shopee":
         order.append(_shopee_sem)
 
     acquired = []

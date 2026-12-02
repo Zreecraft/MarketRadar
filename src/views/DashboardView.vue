@@ -100,6 +100,10 @@
               <span class="w-2 h-2 bg-teal-500 rounded-full"></span>
               <span class="text-teal-700 font-medium">{{ marketplaceCounts.tokopedia }} Tokopedia</span>
             </span>
+            <span v-if="marketplaceCounts.tiktok > 0" class="inline-flex items-center gap-1 text-xs">
+              <span class="w-2 h-2 bg-pink-500 rounded-full"></span>
+              <span class="text-pink-700 font-medium">{{ marketplaceCounts.tiktok }} TikTok</span>
+            </span>
             <span v-if="marketplaceCounts.shopee > 0" class="inline-flex items-center gap-1 text-xs">
               <span class="w-2 h-2 bg-orange-500 rounded-full"></span>
               <span class="text-orange-700 font-medium">{{ marketplaceCounts.shopee }} Shopee</span>
@@ -178,6 +182,7 @@
           >
             <option value="">Tersimpan</option>
             <option value="tokopedia">Tokopedia</option>
+            <option value="tiktok">TikTok Shop</option>
             <option value="shopee">Shopee</option>
             <option value="all">Semua</option>
           </select>
@@ -230,6 +235,15 @@
                   Tokopedia ({{ marketplaceCounts.tokopedia }})
                 </button>
                 <button
+                  v-if="marketplaceCounts.tiktok > 0"
+                  @click="selectedMarketplace = 'tiktok'"
+                  :class="selectedMarketplace === 'tiktok' ? 'bg-pink-600 text-white' : 'bg-transparent text-pink-700 hover:bg-pink-50'"
+                  class="min-h-10 px-3 py-1.5 text-xs font-medium transition-all border-l border-border-color"
+                >
+                  TikTok ({{ marketplaceCounts.tiktok }})
+                </button>
+                <button
+                  v-if="marketplaceCounts.shopee > 0"
                   @click="selectedMarketplace = 'shopee'"
                   :class="selectedMarketplace === 'shopee' ? 'bg-orange-600 text-white' : 'bg-transparent text-orange-700 hover:bg-orange-50'"
                   class="min-h-10 px-3 py-1.5 text-xs font-medium transition-all border-l border-border-color"
@@ -299,6 +313,7 @@
                 </td>
                 <td class="px-6 py-4">
                   <span v-if="product.marketplace === 'shopee'" class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-orange-50 text-orange-700 border border-orange-200">Shopee</span>
+                  <span v-else-if="product.marketplace === 'tiktok'" class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-pink-50 text-pink-700 border border-pink-200">TikTok Shop</span>
                   <span v-else-if="product.marketplace === 'tokopedia'" class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-teal-50 text-teal-700 border border-teal-200">Tokopedia</span>
                   <span v-else class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-gray-50 text-gray-700 border border-gray-200">{{ product.marketplace || 'Unknown' }}</span>
                 </td>
@@ -349,6 +364,7 @@
                     {{ product.rating_raw }} ({{ product.review_count || 0 }} ulasan)
                   </span>
                   <span v-if="product.marketplace === 'shopee'" class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-orange-50 text-orange-700 border border-orange-200">Shopee</span>
+                  <span v-else-if="product.marketplace === 'tiktok'" class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-pink-50 text-pink-700 border border-pink-200">TikTok Shop</span>
                   <span v-else-if="product.marketplace === 'tokopedia'" class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-teal-50 text-teal-700 border border-teal-200">Tokopedia</span>
                 </div>
                 <router-link
@@ -500,6 +516,7 @@ const marketplaceCounts = computed(() => {
   return {
     total: products.length,
     tokopedia: products.filter(p => p.marketplace === 'tokopedia').length,
+    tiktok: products.filter(p => p.marketplace === 'tiktok').length,
     shopee: products.filter(p => p.marketplace === 'shopee').length,
   }
 })
@@ -507,7 +524,8 @@ const marketplaceCounts = computed(() => {
 const marketplaceLabel = computed(() => {
   if (searchStore.isMerged) return 'Data Gabungan'
   const mp = searchStore.currentSearch?.marketplace
-  if (mp === 'all') return 'Tokopedia & Shopee'
+  if (mp === 'all') return 'Tokopedia & TikTok Shop'
+  if (mp === 'tiktok') return 'TikTok Shop'
   if (mp === 'shopee') return 'Shopee'
   return 'Tokopedia'
 })
@@ -620,78 +638,53 @@ const renderChart = async () => {
   let datasets = []
 
   if (hasMarketplace) {
-    const topoData = chartData.filter(d => d.marketplace === 'tokopedia')
-    const shopeeData = chartData.filter(d => d.marketplace === 'shopee')
     const labels = [...new Set(chartData.map(d => d.date || d.hour || ''))]
-
-    datasets = [
-      {
-        label: 'Penjualan - Tokopedia',
-        data: labels.map(l => {
-          const match = topoData.find(d => (d.date || d.hour) === l)
-          return match ? (match.estimated_sales || match.transactions || 0) : 0
-        }),
-        borderColor: '#0D9488',
-        backgroundColor: 'rgba(13, 148, 136, 0.1)',
-        borderWidth: 2.5,
-        fill: true,
-        tension: 0.4,
-        pointRadius: 3,
-        pointBackgroundColor: '#ffffff',
-        pointBorderColor: '#0D9488',
-        pointBorderWidth: 2,
-        pointHoverRadius: 6,
-      },
-      {
-        label: 'Review - Tokopedia',
-        data: labels.map(l => {
-          const match = topoData.find(d => (d.date || d.hour) === l)
-          return match ? (match.reviews_delta || 0) : 0
-        }),
-        borderColor: '#0D9488',
-        borderWidth: 2,
-        fill: false,
-        tension: 0.4,
-        pointRadius: 2,
-        pointBackgroundColor: '#ffffff',
-        pointBorderColor: '#0D9488',
-        borderDash: [5, 5],
-        yAxisID: 'y1',
-      },
-      {
-        label: 'Penjualan - Shopee',
-        data: labels.map(l => {
-          const match = shopeeData.find(d => (d.date || d.hour) === l)
-          return match ? (match.estimated_sales || match.transactions || 0) : 0
-        }),
-        borderColor: '#EE4D2D',
-        backgroundColor: 'rgba(238, 77, 45, 0.1)',
-        borderWidth: 2.5,
-        fill: true,
-        tension: 0.4,
-        pointRadius: 3,
-        pointBackgroundColor: '#ffffff',
-        pointBorderColor: '#EE4D2D',
-        pointBorderWidth: 2,
-        pointHoverRadius: 6,
-      },
-      {
-        label: 'Review - Shopee',
-        data: labels.map(l => {
-          const match = shopeeData.find(d => (d.date || d.hour) === l)
-          return match ? (match.reviews_delta || 0) : 0
-        }),
-        borderColor: '#EE4D2D',
-        borderWidth: 2,
-        fill: false,
-        tension: 0.4,
-        pointRadius: 2,
-        pointBackgroundColor: '#ffffff',
-        pointBorderColor: '#EE4D2D',
-        borderDash: [5, 5],
-        yAxisID: 'y1',
-      },
+    const seriesConfigs = [
+      { key: 'tokopedia', label: 'Tokopedia', color: '#0D9488', bg: 'rgba(13, 148, 136, 0.1)' },
+      { key: 'tiktok', label: 'TikTok Shop', color: '#EC4899', bg: 'rgba(236, 72, 153, 0.1)' },
+      { key: 'shopee', label: 'Shopee', color: '#EE4D2D', bg: 'rgba(238, 77, 45, 0.1)' },
     ]
+
+    datasets = []
+    for (const cfg of seriesConfigs) {
+      const rows = chartData.filter(d => d.marketplace === cfg.key)
+      if (rows.length === 0) continue
+      datasets.push(
+        {
+          label: `Penjualan - ${cfg.label}`,
+          data: labels.map(l => {
+            const match = rows.find(d => (d.date || d.hour) === l)
+            return match ? (match.estimated_sales || match.transactions || 0) : 0
+          }),
+          borderColor: cfg.color,
+          backgroundColor: cfg.bg,
+          borderWidth: 2.5,
+          fill: true,
+          tension: 0.4,
+          pointRadius: 3,
+          pointBackgroundColor: '#ffffff',
+          pointBorderColor: cfg.color,
+          pointBorderWidth: 2,
+          pointHoverRadius: 6,
+        },
+        {
+          label: `Review - ${cfg.label}`,
+          data: labels.map(l => {
+            const match = rows.find(d => (d.date || d.hour) === l)
+            return match ? (match.reviews_delta || 0) : 0
+          }),
+          borderColor: cfg.color,
+          borderWidth: 2,
+          fill: false,
+          tension: 0.4,
+          pointRadius: 2,
+          pointBackgroundColor: '#ffffff',
+          pointBorderColor: cfg.color,
+          borderDash: [5, 5],
+          yAxisID: 'y1',
+        }
+      )
+    }
 
     chartInstance = new Chart(ctx, {
       type: 'line',

@@ -101,7 +101,7 @@ def auto_crawl_job():
 
                     # Hemat kuota: kalau budget Apify habis atau semua token mati,
                     # jangan nembak actor Shopee yang pasti gagal. Lewati jujur.
-                    if mp == "shopee":
+                    if mp in ("shopee", "tiktok"):
                         from scraper.shopee_scraper import apify_budget_exhausted, _dead_tokens
                         from config import APIFY_TOKENS
                         if apify_budget_exhausted():

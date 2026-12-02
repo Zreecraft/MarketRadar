@@ -46,6 +46,7 @@
           <div class="flex items-center gap-3 mb-4">
             <h1 class="text-3xl font-bold text-primary">{{ product.name }}</h1>
             <span v-if="product.marketplace === 'shopee'" class="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-orange-50 text-orange-700 border border-orange-200">Shopee</span>
+            <span v-else-if="product.marketplace === 'tiktok'" class="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-pink-50 text-pink-700 border border-pink-200">TikTok Shop</span>
             <span v-else class="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-teal-50 text-teal-700 border border-teal-200">Tokopedia</span>
           </div>
           <div class="flex items-end gap-3 mb-6">

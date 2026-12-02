@@ -134,7 +134,7 @@ class SearchRequest(BaseModel):
     @classmethod
     def _valid_mp(cls, v: str) -> str:
         v = (v or "tokopedia").strip().lower()
-        if v not in ("tokopedia", "shopee", "all"):
+        if v not in ("tokopedia", "tiktok", "shopee", "all"):
             raise ValueError("Marketplace tidak valid")
         return v
 
@@ -164,6 +164,7 @@ class MetricsResponse(BaseModel):
     top_velocity: str
     total_tokopedia: int = 0
     total_shopee: int = 0
+    total_tiktok: int = 0
 
 
 class ChartDataPoint(BaseModel):
@@ -317,8 +318,8 @@ class SyncRequest(BaseModel):
     def _valid_marketplace(cls, v: str) -> str:
         """Hanya nilai yang dikenal — nilai aneh tidak boleh masuk ke sync."""
         v = (v or "").strip().lower()
-        if v not in ("", "tokopedia", "shopee", "all"):
-            raise ValueError("marketplace harus tokopedia, shopee, all, atau kosong")
+        if v not in ("", "tokopedia", "tiktok", "shopee", "all"):
+            raise ValueError("marketplace harus tokopedia, tiktok, shopee, all, atau kosong")
         return v
 
 

@@ -97,6 +97,7 @@
               >
                 <option value="">Marketplace Tersimpan</option>
                 <option value="tokopedia">Tokopedia</option>
+                <option value="tiktok">TikTok Shop</option>
                 <option value="shopee">Shopee</option>
                 <option value="all">Semua</option>
               </select>

@@ -27,6 +27,9 @@ ALLOWED_IMAGE_HOSTS = (
     "susercontent.com",
     "shopee.co.id",
     "images.unsplash.com",
+    "hdnet.workers.dev",
+    "ibyteimg.com",
+    "tiktokcdn.com",
 )
 
 Base.metadata.create_all(bind=engine)

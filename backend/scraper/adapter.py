@@ -98,12 +98,14 @@ def _send_scraper_alert(error_type: str, details: str):
 def scrape_search(keyword: str, user_limit: int = 10, sort_by: str = "default", marketplace: str = "tokopedia") -> dict:
     """
     Search Scraper - ambil hasil pencarian berdasarkan marketplace.
-    marketplace: "tokopedia", "shopee", "all"
+    marketplace: "tokopedia", "tiktok", "shopee", "all"
     Hard limit: min(user_limit, 20).
     """
     if marketplace == "shopee":
         from scraper.shopee_scraper import scrape_search_shopee
         return scrape_search_shopee(keyword, user_limit, sort_by)
+    elif marketplace == "tiktok":
+        return _scrape_search_tiktok_safe(keyword, user_limit, sort_by)
     elif marketplace == "all":
         return _scrape_all_marketplaces(keyword, user_limit, sort_by)
     else:
@@ -111,14 +113,14 @@ def scrape_search(keyword: str, user_limit: int = 10, sort_by: str = "default", 
 
 
 def _scrape_all_marketplaces(keyword: str, limit: int, sort_by: str) -> dict:
-    """Scrape Tokopedia + Shopee parallel, merge results."""
+    """Scrape Tokopedia + TikTok Shop parallel, merge results."""
     from concurrent.futures import ThreadPoolExecutor, as_completed
 
     results = {}
     with ThreadPoolExecutor(max_workers=2) as executor:
         futures = {
             executor.submit(_scrape_tokopedia, keyword, limit, sort_by): "tokopedia",
-            executor.submit(_scrape_search_shopee_safe, keyword, limit, sort_by): "shopee",
+            executor.submit(_scrape_search_tiktok_safe, keyword, limit, sort_by): "tiktok",
         }
         for future in as_completed(futures):
             mp = futures[future]
@@ -134,18 +136,16 @@ def _scrape_all_marketplaces(keyword: str, limit: int, sort_by: str) -> dict:
                 }
 
     topo = results.get("tokopedia", {"products": [], "metrics": {}})
-    shopee = results.get("shopee", {"products": [], "metrics": {}})
+    tiktok = results.get("tiktok", {"products": [], "metrics": {}})
 
     # Status per sumber: "ok" bila tanpa error, "error" bila gagal/kosong.
-    # Dibaca sync untuk menentukan sumber mana yang boleh jadi acuan hapus
-    # produk lama — sumber yang GAGAL tidak boleh menghapus data lamanya.
     source_status = {
         mp: ("ok" if not r.get("error") else "error")
         for mp, r in results.items()
     }
 
-    all_products = topo.get("products", []) + shopee.get("products", [])
-    all_reviews = shopee.get("reviews", [])
+    all_products = topo.get("products", []) + tiktok.get("products", [])
+    all_reviews = []
 
     if not all_products:
         return {
@@ -166,16 +166,17 @@ def _scrape_all_marketplaces(keyword: str, limit: int, sort_by: str) -> dict:
         "market_volume": str(total_sold),
         "top_velocity": topo.get("metrics", {}).get("top_velocity", "+0%"),
         "total_tokopedia": len(topo.get("products", [])),
-        "total_shopee": len(shopee.get("products", [])),
+        "total_tiktok": len(tiktok.get("products", [])),
+        "total_shopee": 0,
     }
 
     errors = []
     if topo.get("error"):
         errors.append(f"Tokopedia: {topo['error']}")
-    if shopee.get("error"):
-        errors.append(f"Shopee: {shopee['error']}")
+    if tiktok.get("error"):
+        errors.append(f"TikTok Shop: {tiktok['error']}")
 
-    print(f"[MergeScrape] OK: {len(all_products)} produk ({metrics['total_tokopedia']} Toko + {metrics['total_shopee']} Shopee)")
+    print(f"[MergeScrape] OK: {len(all_products)} produk ({metrics['total_tokopedia']} Toko + {metrics['total_tiktok']} TikTok)")
 
     return {
         "products": all_products,
@@ -185,6 +186,21 @@ def _scrape_all_marketplaces(keyword: str, limit: int, sort_by: str) -> dict:
         "keyword": keyword,
         "source_status": source_status,
     }
+
+
+def _scrape_search_tiktok_safe(keyword: str, limit: int, sort_by: str) -> dict:
+    """Wrapper untuk TikTok Shop search dengan error handling."""
+    try:
+        from scraper.tiktok_scraper import scrape_search_tiktok
+        return scrape_search_tiktok(keyword, limit, sort_by)
+    except Exception as e:
+        print(f"[TikTokSearch] Import/call error: {e}")
+        return {
+            "products": [],
+            "metrics": {"total_products": 0, "avg_price": 0, "market_volume": "0", "top_velocity": "+0%"},
+            "error": str(e),
+            "keyword": keyword,
+        }
 
 
 def _scrape_search_shopee_safe(keyword: str, limit: int, sort_by: str) -> dict:

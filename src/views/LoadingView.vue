@@ -152,12 +152,12 @@ const isAll = ref(mp.value === 'all')
 
 const buildPlatforms = (targetMp) => (
   targetMp === 'all' ? [
-    { name: 'Tokopedia', label: 'Scraping', status: 'pending' },
-    { name: 'Shopee', label: 'Scraping', status: 'pending' },
+    { name: 'Tokopedia', label: 'Tokopedia', status: 'pending' },
+    { name: 'TikTok Shop', label: 'TikTok Shop', status: 'pending' },
     { name: 'Proses', label: 'Analisis', status: 'pending' },
     { name: 'Dashboard', label: 'Menyiapkan', status: 'pending' }
   ] : [
-    { name: targetMp === 'shopee' ? 'Shopee' : 'Tokopedia', label: 'Scraping', status: 'pending' },
+    { name: targetMp === 'shopee' ? 'Shopee' : (targetMp === 'tiktok' ? 'TikTok Shop' : 'Tokopedia'), label: 'Scraping', status: 'pending' },
     { name: 'Proses', label: 'Analisis', status: 'pending' },
     { name: 'Dashboard', label: 'Menyiapkan', status: 'pending' }
   ]
@@ -181,7 +181,7 @@ const runCrawl = async (targetMp) => {
   partialWarning.value = ''
   progress.value = 15
 
-  const mpLabel = isAll.value ? 'Tokopedia & Shopee' : (targetMp === 'shopee' ? 'Shopee' : 'Tokopedia')
+  const mpLabel = isAll.value ? 'Tokopedia & TikTok Shop' : (targetMp === 'shopee' ? 'Shopee' : (targetMp === 'tiktok' ? 'TikTok Shop' : 'Tokopedia'))
   platforms.value[0].status = 'active'
   currentStatus.value = `Mencari "${keyword}" di ${mpLabel}...`
   currentSubstatus.value = targetMp === 'tokopedia'
