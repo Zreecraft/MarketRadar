@@ -144,7 +144,39 @@
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3" />
             </svg>
           </button>
+
+          <!-- Kuota Harian Riset Baru -->
+          <div v-if="searchStore.quotaInfo" class="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-text-secondary px-1">
+            <span>
+              <template v-if="searchStore.quotaInfo.unlimited">
+                Kuota riset baru hari ini: <strong class="text-accent">Unlimited (Admin)</strong>
+              </template>
+              <template v-else>
+                Sisa riset keyword baru hari ini:
+                <strong :class="searchStore.quotaInfo.remaining > 0 ? 'text-accent' : 'text-red-600'">
+                  {{ searchStore.quotaInfo.remaining }} / {{ searchStore.quotaInfo.limit }}
+                </strong>
+              </template>
+            </span>
+            <span class="text-text-muted">Keyword yang sudah tersedia hari ini gratis kuota.</span>
+          </div>
         </form>
+      </div>
+
+      <!-- Keyword Tersedia Hari Ini (0 Kuota) -->
+      <div v-if="searchStore.todayKeywords.length > 0" class="mt-6 text-center animate-fade-in">
+        <p class="text-xs font-medium text-accent mb-2.5">Tersedia Hari Ini (Instan &amp; Gratis Kuota):</p>
+        <div class="flex flex-wrap justify-center gap-2">
+          <button
+            v-for="item in searchStore.todayKeywords"
+            :key="`${item.keyword}-${item.marketplace}`"
+            @click="quickSearch(item.keyword, item.marketplace)"
+            class="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-accent-lighter border border-accent/20 rounded-full text-xs font-medium text-accent hover:bg-accent hover:text-white transition-all"
+          >
+            {{ item.keyword }}
+            <span class="opacity-75 text-[10px]">({{ item.marketplace === 'tiktok' ? 'TikTok' : item.marketplace === 'all' ? 'Semua' : 'Tokopedia' }})</span>
+          </button>
+        </div>
       </div>
 
       <!-- Trending Keywords -->
@@ -173,13 +205,17 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import AppHeader from '../components/layout/AppHeader.vue'
 import { useSearchStore } from '../stores/search'
 
 const router = useRouter()
 const searchStore = useSearchStore()
+
+onMounted(() => {
+  searchStore.fetchQuota()
+})
 
 const searchKeyword = ref('')
 const sortBy = ref('default')
@@ -195,8 +231,9 @@ const popularKeywords = [
   { keyword: 'Wireless Earphone' }
 ]
 
-const quickSearch = (keyword) => {
+const quickSearch = (keyword, mp = null) => {
   searchKeyword.value = keyword
+  if (mp) marketplace.value = mp
   handleSearch()
 }
 

@@ -14,6 +14,16 @@ from services.cache import make_cache_key
 from services.ratelimit import allow_search
 from services.scrape_manager import get_scrape
 from services.search_data import apply_scrape_to_search, build_search_chart_data
+from services.quota import (
+    MAX_USER_AUTOCRAWL,
+    SYNC_COOLDOWN_MINUTES,
+    clone_products_to_search,
+    consume_quota_if_needed,
+    find_shared_daily_search,
+    get_public_today_keywords,
+    get_quota_status,
+    is_admin_user,
+)
 
 router = APIRouter(prefix="/api", tags=["search"])
 
@@ -111,6 +121,16 @@ def _update_ratings_from_reviews(db, search_id, review_limit=5):
     return updated
 
 
+@router.get("/search/quota")
+def get_search_quota(
+    db: Session = Depends(get_db),
+    user: User = Depends(require_auth),
+):
+    status_info = get_quota_status(db, user)
+    status_info["today_keywords"] = get_public_today_keywords(db, limit=6)
+    return status_info
+
+
 @router.post("/search", response_model=SearchApiResponse)
 async def search_products(
     data: SearchRequest,
@@ -137,6 +157,77 @@ async def search_products(
     safe_product_limit = min(data.product_limit, 20)
     marketplace = data.marketplace or "tokopedia"
     safe_review_limit = min(data.review_limit, 10) if marketplace == "all" else min(data.review_limit, 40)
+
+    # --- SHARED DAILY CACHE (0 kuota jika sudah ada di DB hari ini >= limit) ---
+    shared_search, shared_prods = find_shared_daily_search(
+        db, data.keyword, marketplace, data.sort_by, safe_product_limit
+    )
+    if shared_search and shared_prods:
+        if existing and existing.id == shared_search.id:
+            search_record = existing
+            products_db = shared_prods[:safe_product_limit]
+        else:
+            if existing:
+                existing.sort_by = data.sort_by
+                existing.marketplace = marketplace
+                existing.created_at = datetime.now(timezone.utc)
+                search_record = existing
+            else:
+                search_record = SearchHistory(
+                    user_id=user.id,
+                    keyword=data.keyword,
+                    category="Semua Kategori",
+                    segment="Semua Segmen",
+                    sort_by=data.sort_by,
+                    marketplace=marketplace,
+                )
+                db.add(search_record)
+                db.commit()
+                db.refresh(search_record)
+            products_db = clone_products_to_search(db, shared_prods, search_record, safe_product_limit)
+
+        total_sold_db = sum(p.sold_count or 0 for p in products_db)
+        prices_db = [p.price for p in products_db if p.price and p.price > 0]
+        avg_price_db = round(sum(prices_db) / len(prices_db), 0) if prices_db else 0
+        vels_db = [float(p.velocity.replace("%/jam", "").replace("+", "")) for p in products_db if p.velocity]
+        top_vel_db = f"+{max(vels_db):.1f}%" if vels_db else "+0%"
+        topo_cnt = sum(1 for p in products_db if (p.marketplace or "tokopedia") == "tokopedia")
+        shp_cnt = sum(1 for p in products_db if (p.marketplace or "") == "shopee")
+        tt_cnt = sum(1 for p in products_db if (p.marketplace or "") == "tiktok")
+
+        search_record.product_count = len(products_db)
+        search_record.total_products = len(products_db)
+        search_record.avg_price = avg_price_db
+        search_record.market_volume = str(total_sold_db)
+        search_record.top_velocity = top_vel_db
+        db.commit()
+
+        chart_data = build_search_chart_data(db, data.keyword, marketplace, products_db)
+        print(f"[Search] Shared daily cache HIT '{data.keyword}' ({len(products_db)} produk, 0 kuota)")
+        return SearchApiResponse(
+            search_id=int(getattr(search_record, "id")),
+            keyword=data.keyword,
+            products=[ProductResponse.from_product(p) for p in products_db],
+            metrics=MetricsResponse(
+                total_products=len(products_db),
+                avg_price=avg_price_db,
+                market_volume=str(total_sold_db),
+                top_velocity=top_vel_db,
+                total_tokopedia=topo_cnt,
+                total_shopee=shp_cnt,
+                total_tiktok=tt_cnt,
+            ),
+            chart_data=chart_data,
+            scraper_error=None,
+        )
+
+    # --- CEK KUOTA HARIAN (hanya dipotong jika butuh live scrape baru) ---
+    quota = get_quota_status(db, user)
+    if not quota["unlimited"] and quota["remaining"] <= 0:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Batas riset keyword baru hari ini ({quota['limit']}/{quota['limit']}) sudah tercapai. Anda masih bisa mencari keyword yang sudah tersedia hari ini atau coba lagi besok.",
+        )
 
     # --- GERBANG: cache + single-flight (dedupe) + limiter per sumber ---
     cache_key = make_cache_key(data.keyword, data.sort_by, marketplace, safe_product_limit)
@@ -317,6 +408,9 @@ async def search_products(
 
     chart_data = build_search_chart_data(db, data.keyword, marketplace, products)
 
+    if source in ("scraped", "shared") and products:
+        consume_quota_if_needed(db, user)
+
     metrics_dict: dict[str, Any] = result.get("metrics") or {}
     err_val = result.get("error")
     return SearchApiResponse(
@@ -349,6 +443,25 @@ async def sync_search(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Riwayat pencarian tidak ditemukan"
         )
+
+    if not is_admin_user(user):
+        last_ts = existing.last_crawled_at or existing.created_at
+        if last_ts is not None:
+            if last_ts.tzinfo is None:
+                last_ts = last_ts.replace(tzinfo=timezone.utc)
+            mins_ago = (datetime.now(timezone.utc) - last_ts).total_seconds() / 60.0
+            if mins_ago < SYNC_COOLDOWN_MINUTES:
+                wait_mins = max(1, int(SYNC_COOLDOWN_MINUTES - mins_ago))
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail=f"Data baru saja diperbarui. Tunggu {wait_mins} menit lagi sebelum sync ulang.",
+                )
+        quota = get_quota_status(db, user)
+        if not quota["unlimited"] and quota["remaining"] <= 0:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=f"Batas riset/sync harian ({quota['limit']}/{quota['limit']}) sudah tercapai. Coba lagi besok.",
+            )
 
     sort_by = existing.sort_by or "default"
     marketplace = (data.marketplace if data and data.marketplace else existing.marketplace) or "tokopedia"
@@ -436,6 +549,9 @@ async def sync_search(
         db, str(getattr(existing, "keyword") or ""), marketplace, products
     )
 
+    if source in ("scraped", "shared") and products:
+        consume_quota_if_needed(db, user)
+
     from datetime import datetime, timezone
     synced_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
@@ -485,6 +601,29 @@ def save_auto_crawl_settings(
     db: Session = Depends(get_db),
     user: User = Depends(require_auth),
 ):
+    if not is_admin_user(user):
+        enabled_ids = [kw.search_id for kw in data.keywords if kw.auto_crawl]
+        if len(enabled_ids) > MAX_USER_AUTOCRAWL:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Akun standar maksimal {MAX_USER_AUTOCRAWL} keyword Auto-Crawl aktif.",
+            )
+        if enabled_ids:
+            non_toko = (
+                db.query(SearchHistory)
+                .filter(
+                    SearchHistory.id.in_(enabled_ids),
+                    SearchHistory.user_id == user.id,
+                    SearchHistory.marketplace != "tokopedia",
+                )
+                .count()
+            )
+            if non_toko > 0:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Auto-Crawl untuk TikTok Shop / Gabungan hanya tersedia untuk Admin. Gunakan Tokopedia untuk Auto-Crawl.",
+                )
+
     user.crawl_hour = max(0, min(23, data.crawl_hour))
     db.commit()
 

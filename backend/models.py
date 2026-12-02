@@ -134,3 +134,17 @@ class PasswordResetToken(Base):
     used = Column(Boolean, default=False)
     expires_at = Column(DateTime, nullable=False)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class DailyQuotaUsage(Base):
+    """Pemakaian kuota live-scrape harian per user (tidak ikut terhapus saat riwayat dihapus)."""
+    __tablename__ = "daily_quota_usage"
+    __table_args__ = (
+        UniqueConstraint("user_id", "date_wib", name="uq_daily_quota_user_date"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    date_wib = Column(String(10), nullable=False, index=True)  # YYYY-MM-DD (UTC+7)
+    used_count = Column(Integer, default=0)
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))

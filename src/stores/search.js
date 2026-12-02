@@ -28,7 +28,7 @@ export function formatFriendlyError(rawMsg) {
   if (lower.includes('tidak ada produk') || lower.includes('totaldata=0')) {
     return 'Produk untuk kata kunci tersebut tidak ditemukan. Periksa kembali ejaan atau coba kata kunci yang lebih umum.'
   }
-  if (lower.includes('terlalu banyak pencarian') || lower.includes('ramai')) {
+  if (lower.includes('terlalu banyak pencarian') || lower.includes('ramai') || lower.includes('batas riset') || lower.includes('tunggu')) {
     return msg
   }
   return 'Terjadi kendala saat mengambil data dari marketplace. Silakan coba lagi beberapa saat lagi.'
@@ -83,6 +83,19 @@ export const useSearchStore = defineStore('search', () => {
   const reviewSummary = ref(null)
   const lastSyncTime = ref(null)
   const isFallback = ref(false)
+  const quotaInfo = ref(null)
+  const todayKeywords = ref([])
+
+  async function fetchQuota() {
+    try {
+      const res = await api.get('/search/quota')
+      quotaInfo.value = res.data
+      todayKeywords.value = res.data.today_keywords || []
+      return res.data
+    } catch {
+      return null
+    }
+  }
   const isMerged = ref(false)
   const mergedKeywords = ref([])
 
@@ -124,6 +137,7 @@ export const useSearchStore = defineStore('search', () => {
       console.log('[Search] Scraper error:', scraperError.value)
       console.log('[Search] Fallback mode:', isFallback.value)
       await fetchHistory()
+      fetchQuota()
       return res.data
     } catch (e) {
       const msg = e.response?.data?.detail || 'Gagal melakukan pencarian. Pastikan backend berjalan.'
@@ -365,6 +379,7 @@ export const useSearchStore = defineStore('search', () => {
       isFallback.value = !!(res.data.scraper_error && res.data.scraper_error.includes('Fallback'))
       lastSyncTime.value = new Date().toISOString()
       await fetchHistory()
+      fetchQuota()
       return res.data
     } catch (e) {
       const msg = e.response?.data?.detail || 'Gagal melakukan crawl.'
@@ -431,6 +446,9 @@ export const useSearchStore = defineStore('search', () => {
     reviewSummary,
     lastSyncTime,
     isFallback,
+    quotaInfo,
+    todayKeywords,
+    fetchQuota,
     isMerged,
     mergedKeywords,
     fetchHistory,
