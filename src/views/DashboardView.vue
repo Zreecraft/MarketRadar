@@ -184,7 +184,6 @@
             <option value="tokopedia">Tokopedia</option>
             <option value="tiktok">TikTok Shop</option>
             <option value="all">Tokopedia & TikTok Shop</option>
-            <option value="shopee" class="text-red-600 font-medium">🔴 Shopee (Tidak Bisa)</option>
           </select>
         </div>
 
