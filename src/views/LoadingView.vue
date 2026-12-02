@@ -15,11 +15,11 @@
         {{ crawlError ? (mp === 'shopee' ? 'Shopee Tidak Dapat Diakses' : 'Data Belum Dapat Diambil') : partialWarning ? 'Sebagian Data Berhasil Dimuat' : 'Menganalisis Pasar...' }}
       </div>
 
-      <div class="text-center max-w-lg">
+      <div class="w-full max-w-md mx-auto text-center">
         <!-- Lingkaran Silang Merah saat gagal -->
-        <div v-if="crawlError" class="relative w-32 h-32 mx-auto mb-10 flex items-center justify-center rounded-full bg-red-50 border-4 border-red-200">
-          <div class="w-20 h-20 rounded-full bg-red-100 flex items-center justify-center">
-            <svg class="w-12 h-12 text-red-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+        <div v-if="crawlError" class="relative w-28 h-28 mx-auto mb-8 flex items-center justify-center rounded-full bg-red-50 border-4 border-red-200">
+          <div class="w-16 h-16 rounded-full bg-red-100 flex items-center justify-center">
+            <svg class="w-10 h-10 text-red-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
               <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
             </svg>
           </div>
@@ -38,29 +38,29 @@
           </div>
         </div>
 
-        <h2 class="text-2xl font-bold text-primary mb-3">{{ currentStatus }}</h2>
-        <p class="text-text-secondary mb-6">{{ currentSubstatus }}</p>
+        <h2 class="text-2xl font-bold text-primary mb-2">{{ currentStatus }}</h2>
+        <p class="text-sm text-text-secondary mb-6">{{ currentSubstatus }}</p>
 
-        <!-- Notifikasi jelas saat gagal / terblokir -->
-        <div v-if="crawlError" class="mb-8 rounded-xl border border-red-200 bg-red-50 p-5 text-left">
-          <p class="text-sm font-semibold text-red-800 mb-1.5">
+        <!-- Notifikasi jelas saat gagal / terblokir (simetris kanan-kiri) -->
+        <div v-if="crawlError" class="w-full rounded-2xl border border-red-200 bg-red-50/90 p-6 text-center shadow-sm">
+          <p class="text-sm font-semibold text-red-800 mb-2">
             {{ mp === 'shopee' ? 'Shopee tidak dapat mengambil data saat ini' : 'Ada kendala saat mengambil data' }}
           </p>
-          <p class="text-sm text-red-700 leading-relaxed mb-3">{{ crawlError }}</p>
-          <p v-if="mp !== 'tokopedia'" class="text-xs font-medium text-red-800 bg-red-100/70 rounded-lg px-3 py-2 mb-4">
-            Saran: Silakan pindah pencarian ke <strong>Tokopedia</strong> untuk mendapatkan hasil yang stabil.
-          </p>
-          <div class="flex flex-wrap items-center gap-3">
+          <p class="text-xs text-red-700 leading-relaxed mb-4">{{ crawlError }}</p>
+          <div v-if="mp !== 'tokopedia'" class="text-xs font-medium text-red-800 bg-white/70 border border-red-200/80 rounded-xl px-4 py-2.5 mb-5">
+            Saran: Pindah pencarian ke <strong>Tokopedia</strong> untuk hasil yang lebih stabil.
+          </div>
+          <div class="flex flex-wrap items-center justify-center gap-3">
             <button
               v-if="mp !== 'tokopedia'"
               @click="retryWithTokopedia"
-              class="px-4 py-2.5 bg-accent hover:bg-accent-hover text-white text-xs font-semibold rounded-lg transition-all shadow-sm"
+              class="px-5 py-2.5 bg-accent hover:bg-accent-hover text-white text-xs font-semibold rounded-xl transition-all shadow-sm"
             >
               Pindah ke Tokopedia
             </button>
             <button
               @click="router.push('/')"
-              class="px-4 py-2.5 bg-white border border-red-200 hover:bg-red-100 text-red-700 text-xs font-semibold rounded-lg transition-all"
+              class="px-5 py-2.5 bg-white border border-red-200 hover:bg-red-100 text-red-700 text-xs font-semibold rounded-xl transition-all"
             >
               Cari Kata Kunci Lain
             </button>
