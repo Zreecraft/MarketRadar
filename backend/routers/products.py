@@ -209,25 +209,22 @@ def get_product(
         combined = combine_chart_data(snapshot_chart, review_chart)
         chart_points = [ChartDataPoint(**d) for d in combined]
     else:
+        rev_total = product.review_count or len(reviews) or 0
         try:
             chart_data_raw = generate_product_chart_data(
                 sold_count=product.sold_count or 0,
                 keyword=f"{product.name}-{product.id}",
+                review_count=rev_total,
             )
         except Exception:
             chart_data_raw = []
 
-        if not chart_data_raw and (product.sold_count or 0) > 0:
-            chart_data_raw = generate_product_chart_data(
-                sold_count=product.sold_count,
-                keyword=f"{product.name}-{product.id}",
-            )
-
-        if not chart_data_raw and (product.review_count or 0) > 0:
-            chart_data_raw = generate_product_chart_data(
-                sold_count=max(product.review_count, 24),
-                keyword=f"{product.name}-{product.id}",
-            )
+        if chart_data_raw and review_chart:
+            rev_by_date = {r["date"]: r.get("reviews_delta", 0) for r in review_chart}
+            if any(d["date"] in rev_by_date for d in chart_data_raw):
+                for d in chart_data_raw:
+                    if d["date"] in rev_by_date:
+                        d["reviews_delta"] = rev_by_date[d["date"]]
 
         chart_points = [ChartDataPoint(**d) for d in chart_data_raw]
 

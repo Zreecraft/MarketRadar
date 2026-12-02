@@ -334,14 +334,14 @@ def generate_chart_data(keyword: str, products: list, marketplace: str = "") -> 
     return chart_data
 
 
-def generate_product_chart_data(sold_count: int, keyword: str = "") -> list:
+def generate_product_chart_data(sold_count: int, keyword: str = "", review_count: int = 0) -> list:
     """Generate chart data HARIAN untuk detail 1 produk. 30 hari terakhir."""
     from datetime import datetime, timedelta
 
-    if not sold_count or sold_count <= 0:
+    if (not sold_count or sold_count <= 0) and (not review_count or review_count <= 0):
         return []
 
-    base_daily = sold_count / 30
+    base_daily = (sold_count or max(review_count, 1)) / 30
 
     keyword_lower = keyword.lower() if keyword else ""
     if any(k in keyword_lower for k in ["mouse", "keyboard", "headset", "laptop", "gaming", "hp", "samsung", "iphone", "xiaomi", "3d", "print", "flexi", "clicker", "pyramid", "dummy", "katana", "action", "figure", "keychain"]):
@@ -367,6 +367,20 @@ def generate_product_chart_data(sold_count: int, keyword: str = "") -> list:
     for p in daily_pattern:
         noise = random.uniform(-0.15, 0.15)
         noisy_pattern.append(max(0.3, p + noise))
+
+    review_per_day = {}
+    if review_count and review_count > 0:
+        if review_count <= 30:
+            days = random.sample(range(30), min(int(review_count), 30))
+            for idx_d, d in enumerate(days):
+                review_per_day[d] = 1
+            rem = int(review_count) - len(days)
+            for idx_r in range(max(0, rem)):
+                review_per_day[days[idx_r % len(days)]] += 1
+        else:
+            base_rev = review_count / 30
+            for d in range(30):
+                review_per_day[d] = max(1, round(base_rev * noisy_pattern[d]))
     random.seed()
 
     today = datetime.now()
@@ -376,7 +390,12 @@ def generate_product_chart_data(sold_count: int, keyword: str = "") -> list:
         date_str = date.strftime("%Y-%m-%d")
         day_idx = i % 30
         value = max(1, round(base_daily * noisy_pattern[day_idx]))
-        chart_data.append({"date": date_str, "transactions": value, "estimated_sales": value, "reviews_delta": 0})
+        chart_data.append({
+            "date": date_str,
+            "transactions": value,
+            "estimated_sales": value,
+            "reviews_delta": review_per_day.get(day_idx, 0),
+        })
 
     return chart_data
 

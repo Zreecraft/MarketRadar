@@ -400,7 +400,7 @@ const renderChart = async () => {
         tension: 0.4,
         pointRadius: 2,
         pointBackgroundColor: '#ffffff',
-        pointBorderColor: mainColor,
+        pointBorderColor: '#F59E0B',
         pointBorderWidth: 2,
         borderDash: [5, 5],
         yAxisID: 'y1',
