@@ -98,8 +98,8 @@
                 <option value="">Marketplace Tersimpan</option>
                 <option value="tokopedia">Tokopedia</option>
                 <option value="tiktok">TikTok Shop</option>
-                <option value="shopee">Shopee</option>
-                <option value="all">Semua</option>
+                <option value="all">Tokopedia & TikTok Shop</option>
+                <option value="shopee" class="text-red-600 font-medium">🔴 Shopee (Tidak Bisa)</option>
               </select>
               <button
                 @click="mergeSelected"
@@ -170,15 +170,21 @@
                   <h3 class="text-lg font-bold text-primary">{{ item.keyword }}</h3>
                   <span
                     v-if="item.marketplace === 'shopee'"
-                    class="px-2 py-0.5 bg-orange-50 text-orange-600 text-xs font-medium rounded-full border border-orange-200"
+                    class="px-2 py-0.5 bg-red-50 text-red-600 text-xs font-medium rounded-full border border-red-200"
                   >
-                    Shopee
+                    Shopee (Tidak Bisa)
+                  </span>
+                  <span
+                    v-else-if="item.marketplace === 'tiktok'"
+                    class="px-2 py-0.5 bg-pink-50 text-pink-600 text-xs font-medium rounded-full border border-pink-200"
+                  >
+                    TikTok Shop
                   </span>
                   <span
                     v-else-if="item.marketplace === 'all'"
                     class="px-2 py-0.5 bg-blue-50 text-blue-600 text-xs font-medium rounded-full border border-blue-200"
                   >
-                    Tokopedia + Shopee
+                    Tokopedia + TikTok
                   </span>
                   <span
                     v-else

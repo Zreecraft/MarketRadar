@@ -183,8 +183,8 @@
             <option value="">Tersimpan</option>
             <option value="tokopedia">Tokopedia</option>
             <option value="tiktok">TikTok Shop</option>
-            <option value="shopee">Shopee</option>
-            <option value="all">Semua</option>
+            <option value="all">Tokopedia & TikTok Shop</option>
+            <option value="shopee" class="text-red-600 font-medium">🔴 Shopee (Tidak Bisa)</option>
           </select>
         </div>
 
@@ -194,7 +194,7 @@
       </div>
 
       <!-- Perbandingan Marketplace Charts -->
-      <div v-if="marketplaceCounts.tokopedia > 0 && marketplaceCounts.shopee > 0" class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+      <div v-if="marketplaceCounts.tokopedia > 0 && (marketplaceCounts.tiktok > 0 || marketplaceCounts.shopee > 0)" class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
         <!-- Chart Perbandingan Harga -->
         <div class="bg-bg-card rounded-xl border border-border-light p-6">
           <h3 class="text-sm font-bold text-primary mb-4">Perbandingan Harga Rata-rata</h3>
