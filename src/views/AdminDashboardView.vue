@@ -1,8 +1,18 @@
 <template>
   <div class="min-h-screen flex bg-bg-main">
 
+    <!-- Mobile Backdrop -->
+    <div
+      v-if="showMobileSidebar"
+      @click="showMobileSidebar = false"
+      class="fixed inset-0 bg-black/50 z-30 md:hidden"
+    ></div>
+
     <!-- Sidebar -->
-    <aside class="w-64 bg-primary text-white flex flex-col fixed h-full z-40">
+    <aside
+      class="w-64 bg-primary text-white flex flex-col fixed h-full z-40 transition-transform duration-200 md:translate-x-0"
+      :class="showMobileSidebar ? 'translate-x-0' : '-translate-x-full'"
+    >
       <div class="p-5 border-b border-white/10">
         <router-link to="/" class="flex items-center gap-2.5">
           <img src="../assets/logo.svg" alt="MarketRadar" class="w-8 h-8 rounded-lg" />
@@ -17,7 +27,7 @@
         <button
           v-for="item in sidebarItems"
           :key="item.id"
-          @click="activeSection = item.id"
+          @click="activeSection = item.id; showMobileSidebar = false"
           class="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-200"
           :class="activeSection === item.id ? 'bg-accent text-white shadow-md shadow-accent/30' : 'text-white/60 hover:text-white hover:bg-white/5'"
         >
@@ -27,6 +37,15 @@
       </nav>
 
       <div class="p-3 border-t border-white/10 space-y-1">
+        <a
+          href="https://t.me/MarketRadarIDBot"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-sky-300 hover:text-white hover:bg-white/5 transition-all duration-200"
+        >
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69a.2.2 0 00-.05-.18c-.06-.05-.14-.03-.21-.02-.09.02-1.49.95-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.74-.55 2.92-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.36.08 0 .27.02.39.12.1.08.13.19.14.27-.01.06.01.24 0 .37z"/></svg>
+          Bot Telegram
+        </a>
         <router-link to="/" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-white/60 hover:text-white hover:bg-white/5 transition-all duration-200">
           <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 17l-5-5m0 0l5-5m-5 5h12" /></svg>
           Kembali ke App
@@ -39,13 +58,22 @@
     </aside>
 
     <!-- Main Content -->
-    <main class="flex-1 ml-64">
+    <main class="flex-1 md:ml-64 min-w-0">
 
       <!-- Header Bar -->
-      <div class="bg-bg-card border-b border-border-light px-8 py-4 flex items-center justify-between sticky top-0 z-30">
-        <div>
-          <h1 class="text-lg font-bold text-primary">{{ currentSection.title }}</h1>
-          <p class="text-xs text-text-secondary">{{ currentSection.description }}</p>
+      <div class="bg-bg-card border-b border-border-light px-4 sm:px-8 py-4 flex items-center justify-between gap-3 sticky top-0 z-30">
+        <div class="flex items-center gap-3 min-w-0">
+          <button
+            @click="showMobileSidebar = true"
+            aria-label="Buka menu admin"
+            class="md:hidden p-2 rounded-lg text-text-secondary hover:text-primary hover:bg-gray-100"
+          >
+            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" /></svg>
+          </button>
+          <div class="min-w-0">
+            <h1 class="text-base sm:text-lg font-bold text-primary truncate">{{ currentSection.title }}</h1>
+            <p class="text-xs text-text-secondary truncate">{{ currentSection.description }}</p>
+          </div>
         </div>
         <div class="flex items-center gap-3">
           <div class="flex items-center gap-2 px-3 py-1.5 bg-accent-lighter rounded-full">
@@ -417,6 +445,7 @@ const router = useRouter()
 const authStore = useAuthStore()
 
 const loading = ref(true)
+const showMobileSidebar = ref(false)
 const activeSection = ref('stats')
 const stats = ref({ total_users: 0, total_keywords: 0, total_products: 0, total_reviews: 0, db_size_mb: 0, api_status: 'unknown' })
 const users = ref([])

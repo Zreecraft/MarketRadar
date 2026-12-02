@@ -48,12 +48,14 @@ def require_auth(
             detail="Token tidak valid atau sudah kadaluarsa.",
         )
     user_id = payload.get("sub")
-    if not user_id:
+    try:
+        uid = int(user_id)
+    except (TypeError, ValueError):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Token tidak valid.",
         )
-    user = db.query(User).filter(User.id == int(user_id)).first()
+    user = db.query(User).filter(User.id == uid).first()
     if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -260,6 +262,10 @@ def forgot_password(request: Request, data: ForgotPasswordRequest, db: Session =
     }
 
 
+_otp_failures: dict[int, int] = {}
+MAX_OTP_ATTEMPTS = 5
+
+
 @router.post("/reset-password")
 @limiter.limit("10/15minutes")
 def reset_password(request: Request, data: ResetPasswordRequest, db: Session = Depends(get_db)):
@@ -284,6 +290,19 @@ def reset_password(request: Request, data: ResetPasswordRequest, db: Session = D
     )
 
     if not reset_row:
+        fails = _otp_failures.get(user.id, 0) + 1
+        _otp_failures[user.id] = fails
+        if fails >= MAX_OTP_ATTEMPTS:
+            db.query(PasswordResetToken).filter(
+                PasswordResetToken.user_id == user.id,
+                PasswordResetToken.used == False,
+            ).update({"used": True})
+            db.commit()
+            _otp_failures.pop(user.id, None)
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Terlalu banyak percobaan salah. Silakan minta kode verifikasi baru.",
+            )
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Kode verifikasi tidak valid atau sudah kadaluarsa.",
@@ -295,6 +314,7 @@ def reset_password(request: Request, data: ResetPasswordRequest, db: Session = D
     if datetime.now(timezone.utc) > exp:
         reset_row.used = True
         db.commit()
+        _otp_failures.pop(user.id, None)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Kode verifikasi sudah kadaluarsa. Silakan minta kode baru.",
@@ -302,6 +322,7 @@ def reset_password(request: Request, data: ResetPasswordRequest, db: Session = D
 
     user.hashed_password = hash_password(data.new_password)
     reset_row.used = True
+    _otp_failures.pop(user.id, None)
     db.commit()
 
     return {"message": "Kata sandi berhasil diperbarui. Silakan masuk dengan kata sandi baru Anda."}

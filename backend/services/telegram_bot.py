@@ -17,6 +17,19 @@ from models import SearchHistory, Product
 from scraper.adapter import scrape_search
 
 _bot_task: asyncio.Task | None = None
+_chat_rate_log: dict[str, list[float]] = {}
+
+
+def _allow_chat_search(chat_id: int | str, limit: int = 5, window_sec: int = 60) -> bool:
+    key = str(chat_id)
+    now = time.time()
+    recent = [t for t in _chat_rate_log.get(key, []) if now - t < window_sec]
+    if len(recent) >= limit:
+        _chat_rate_log[key] = recent
+        return False
+    recent.append(now)
+    _chat_rate_log[key] = recent
+    return True
 
 
 def _get_token() -> str:
@@ -129,19 +142,32 @@ async def _handle_message(client: httpx.AsyncClient, message: dict) -> None:
             (
                 "<b>Halo! MarketRadar Bot aktif.</b>\n\n"
                 "Perintah yang tersedia:\n"
-                "• <code>/status</code> — Cek status backend &amp; database\n"
-                "• <code>/cari &lt;keyword&gt;</code> — Cari 5 produk teratas di Tokopedia\n"
-                "• <code>/tiktok &lt;keyword&gt;</code> — Cari 5 produk teratas di TikTok Shop\n"
+                "• <code>/cari &lt;keyword&gt;</code> — Cari 5 produk terlaris di Tokopedia\n"
                 "• <code>/help</code> — Tampilkan panduan ini"
+                + (
+                    "\n\n<b>Perintah Admin:</b>\n"
+                    "• <code>/status</code> — Cek status backend &amp; database\n"
+                    "• <code>/tiktok &lt;keyword&gt;</code> — Cari 5 produk terlaris di TikTok Shop"
+                    if _is_authorized(chat_id)
+                    else ""
+                )
             ),
         )
         return
 
-    if not _is_authorized(chat_id):
+    if cmd_lower in ("tes", "test", "ping", "hai", "halo", "hi"):
         await _send_reply(
             client,
             chat_id,
-            f"Akses ditolak. Chat ID Anda (<code>{chat_id}</code>) bukan admin terdaftar.",
+            "Bot <b>@MarketRadarIDBot</b> aktif dan siap! Ketik <code>/help</code> atau <code>/cari sepatu lari</code>.",
+        )
+        return
+
+    if cmd in ("/status", "/tiktok") and not _is_authorized(chat_id):
+        await _send_reply(
+            client,
+            chat_id,
+            f"Perintah <code>{cmd}</code> khusus untuk admin.",
         )
         return
 
@@ -159,6 +185,14 @@ async def _handle_message(client: httpx.AsyncClient, message: dict) -> None:
             )
             return
 
+        if not _is_authorized(chat_id) and not _allow_chat_search(chat_id):
+            await _send_reply(
+                client,
+                chat_id,
+                "Terlalu banyak pencarian dalam 1 menit. Tunggu sebentar ya.",
+            )
+            return
+
         mp = "tiktok" if cmd == "/tiktok" else "tokopedia"
         label = "TikTok Shop" if mp == "tiktok" else "Tokopedia"
         await _send_reply(
@@ -169,14 +203,6 @@ async def _handle_message(client: httpx.AsyncClient, message: dict) -> None:
         res = await asyncio.to_thread(scrape_search, arg, 5, "8", mp)
         reply = _format_products_reply(arg, mp, res)
         await _send_reply(client, chat_id, reply)
-        return
-
-    if cmd_lower in ("tes", "test", "ping", "hai", "halo", "hi"):
-        await _send_reply(
-            client,
-            chat_id,
-            "Bot <b>@MarketRadarIDBot</b> aktif dan siap! Ketik <code>/help</code> untuk melihat daftar perintah.",
-        )
         return
 
     await _send_reply(

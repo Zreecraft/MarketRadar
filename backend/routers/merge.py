@@ -77,12 +77,16 @@ def merge_searches(
     combined_keyword = " + ".join(keywords)
 
     topo_products = [p for p in merged_products if (getattr(p, "marketplace", "tokopedia") or "tokopedia") == "tokopedia"]
+    tiktok_products = [p for p in merged_products if getattr(p, "marketplace", "tokopedia") == "tiktok"]
     shopee_products = [p for p in merged_products if getattr(p, "marketplace", "tokopedia") == "shopee"]
 
     chart_data_raw = []
     if topo_products:
         topo_dicts = [{"name": p.name, "price": p.price, "sold_count": p.sold_count, "rating": p.rating, "review_count": p.review_count or 0} for p in topo_products]
         chart_data_raw += generate_chart_data(combined_keyword, topo_dicts, marketplace="tokopedia")
+    if tiktok_products:
+        tiktok_dicts = [{"name": p.name, "price": p.price, "sold_count": p.sold_count, "rating": p.rating, "review_count": p.review_count or 0} for p in tiktok_products]
+        chart_data_raw += generate_chart_data(combined_keyword, tiktok_dicts, marketplace="tiktok")
     if shopee_products:
         shopee_dicts = [{"name": p.name, "price": p.price, "sold_count": p.sold_count, "rating": p.rating, "review_count": p.review_count or 0} for p in shopee_products]
         chart_data_raw += generate_chart_data(combined_keyword, shopee_dicts, marketplace="shopee")
@@ -98,6 +102,9 @@ def merge_searches(
             avg_price=avg_price,
             market_volume=str(total_sold),
             top_velocity=top_velocity,
+            total_tokopedia=len(topo_products),
+            total_shopee=len(shopee_products),
+            total_tiktok=len(tiktok_products),
         ),
         chart_data=chart_data,
         merged_at=synced_at,

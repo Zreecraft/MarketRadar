@@ -1,7 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
-from sqlalchemy import func
+from sqlalchemy import func, text
 import os
+from config import IS_SQLITE
 from database import get_db
 from models import User, SearchHistory, Product, Review
 from schemas import AdminStatsResponse, AdminUserResponse
@@ -29,10 +30,17 @@ def get_admin_stats(
     total_products = db.query(func.count(Product.id)).scalar() or 0
     total_reviews = db.query(func.count(Review.id)).scalar() or 0
 
-    db_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "marketradar.db")
     db_size_mb = 0.0
-    if os.path.exists(db_path):
-        db_size_mb = round(os.path.getsize(db_path) / (1024 * 1024), 2)
+    if IS_SQLITE:
+        db_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "marketradar.db")
+        if os.path.exists(db_path):
+            db_size_mb = round(os.path.getsize(db_path) / (1024 * 1024), 2)
+    else:
+        try:
+            size_bytes = db.execute(text("SELECT pg_database_size(current_database())")).scalar() or 0
+            db_size_mb = round(size_bytes / (1024 * 1024), 2)
+        except Exception:
+            db_size_mb = 0.0
 
     api_status = "operational"
     try:

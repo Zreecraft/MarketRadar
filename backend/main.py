@@ -104,12 +104,14 @@ app.mount("/static", StaticFiles(directory=static_dir), name="static")
 
 @app.get("/")
 def root():
-    return {
+    info = {
         "name": "MarketRadar API",
         "version": "1.0.0",
         "status": "running",
-        "docs": "/docs",
     }
+    if _enable_docs:
+        info["docs"] = "/docs"
+    return info
 
 
 @app.get("/health")
