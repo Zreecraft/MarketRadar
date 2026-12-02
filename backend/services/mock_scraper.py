@@ -1,4 +1,4 @@
-﻿"""
+"""
 Dynamic Mock Scraper - Generate produk berdasarkan keyword apapun.
 TIDAK ada hardcoded product list. Semua di-generate dari keyword user.
 Digunakan sebagai fallback saat ScraperAPI gagal.

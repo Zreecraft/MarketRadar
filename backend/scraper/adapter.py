@@ -1,4 +1,4 @@
-﻿"""
+"""
 Scraper Adapter untuk MarketRadar.
 
 - TOKOPEDIA: NATIVE GraphQL (gql.tokopedia.com) via curl_cffi -> 0% Apify.
