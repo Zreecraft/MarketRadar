@@ -1,0 +1,244 @@
+"""
+Telegram Bot Listener (Long Polling) untuk MarketRadar.
+Membuat bot Telegram (@MarketRadarIDBot) bisa membalas chat dan menjalankan perintah dasar:
+- /start, /help  : Panduan perintah bot
+- /status         : Status backend, database, dan scraper
+- /cari <keyword> : Cari produk Tokopedia (alias: /tokopedia <keyword>)
+- /tiktok <keyword>: Cari produk TikTok Shop
+"""
+import asyncio
+import html
+import os
+import time
+import httpx
+import config  # pastikan .env dimuat lebih dulu
+from database import SessionLocal
+from models import SearchHistory, Product
+from scraper.adapter import scrape_search
+
+_bot_task: asyncio.Task | None = None
+
+
+def _get_token() -> str:
+    return os.getenv("TELEGRAM_BOT_TOKEN", config.TELEGRAM_BOT_TOKEN or "").strip()
+
+
+def _get_admin_chat_id() -> str:
+    return os.getenv("TELEGRAM_ADMIN_CHAT_ID", config.TELEGRAM_ADMIN_CHAT_ID or "").strip()
+
+
+def _is_configured() -> bool:
+    tok = _get_token()
+    return bool(tok) and "your_" not in tok.lower()
+
+
+def _is_authorized(chat_id: int | str) -> bool:
+    admin_id = _get_admin_chat_id()
+    if not admin_id or "your_" in admin_id.lower():
+        return True
+    return str(chat_id) == str(admin_id)
+
+
+async def _send_reply(client: httpx.AsyncClient, chat_id: int | str, text: str) -> None:
+    tok = _get_token()
+    url = f"https://api.telegram.org/bot{tok}/sendMessage"
+    payload = {
+        "chat_id": chat_id,
+        "text": text[:4000],
+        "parse_mode": "HTML",
+        "disable_web_page_preview": True,
+    }
+    try:
+        resp = await client.post(url, json=payload, timeout=15.0)
+        if resp.status_code != 200:
+            print(f"[TelegramBot] sendMessage error {resp.status_code}: {resp.text[:200]}")
+    except Exception as e:
+        print(f"[TelegramBot] sendMessage failed: {e}")
+
+
+def _format_products_reply(keyword: str, marketplace: str, res: dict) -> str:
+    label = "TikTok Shop" if marketplace == "tiktok" else "Tokopedia"
+    products = res.get("products") or []
+    err = res.get("error")
+    if not products:
+        msg = err or "Tidak ada produk ditemukan."
+        return (
+            f"<b>Pencarian {html.escape(label)}</b>\n"
+            f"Keyword: <code>{html.escape(keyword)}</code>\n\n"
+            f"Gagal mengambil produk: {html.escape(str(msg))}"
+        )
+
+    lines = [
+        f"<b>Hasil {html.escape(label)}</b> — <code>{html.escape(keyword)}</code> ({len(products)} produk)\n"
+    ]
+    for i, p in enumerate(products[:5], start=1):
+        name = html.escape((p.get("name") or "Tanpa Nama")[:70])
+        price = int(p.get("price") or 0)
+        sold = int(p.get("sold_count") or 0)
+        rating = p.get("rating") or 0
+        shop = html.escape((p.get("shop_name") or "-")[:35])
+        url = p.get("shopee_url") or ""
+        price_str = f"Rp {price:,}".replace(",", ".")
+        entry = (
+            f"{i}. <b>{name}</b>\n"
+            f"   Harga: {price_str} | Terjual: {sold:,} | Rating: {rating} | Toko: {shop}"
+        )
+        if url:
+            entry += f'\n   <a href="{html.escape(url, quote=True)}">Lihat Produk</a>'
+        lines.append(entry)
+
+    return "\n".join(lines)
+
+
+def _get_status_reply() -> str:
+    db = SessionLocal()
+    try:
+        total_searches = db.query(SearchHistory).count()
+        total_products = db.query(Product).count()
+    finally:
+        db.close()
+
+    return (
+        "<b>Status MarketRadar</b>\n\n"
+        f"• Backend: <b>Aktif</b>\n"
+        f"• Riwayat Pencarian: <b>{total_searches}</b> keyword\n"
+        f"• Total Produk Tersimpan: <b>{total_products:,}</b> produk\n\n"
+        "<b>Marketplace:</b>\n"
+        "• Tokopedia: Aktif (GraphQL)\n"
+        "• TikTok Shop: Aktif (Apify)\n"
+        "• Shopee: Diblokir anti-bot (403)"
+    )
+
+
+async def _handle_message(client: httpx.AsyncClient, message: dict) -> None:
+    chat = message.get("chat") or {}
+    chat_id = chat.get("id")
+    text = (message.get("text") or "").strip()
+    if not chat_id or not text:
+        return
+
+    cmd_lower = text.lower()
+    parts = text.split(maxsplit=1)
+    cmd = parts[0].lower().split("@")[0]
+    arg = parts[1].strip() if len(parts) > 1 else ""
+
+    if cmd in ("/start", "/help"):
+        await _send_reply(
+            client,
+            chat_id,
+            (
+                "<b>Halo! MarketRadar Bot aktif.</b>\n\n"
+                "Perintah yang tersedia:\n"
+                "• <code>/status</code> — Cek status backend &amp; database\n"
+                "• <code>/cari &lt;keyword&gt;</code> — Cari 5 produk teratas di Tokopedia\n"
+                "• <code>/tiktok &lt;keyword&gt;</code> — Cari 5 produk teratas di TikTok Shop\n"
+                "• <code>/help</code> — Tampilkan panduan ini"
+            ),
+        )
+        return
+
+    if not _is_authorized(chat_id):
+        await _send_reply(
+            client,
+            chat_id,
+            f"Akses ditolak. Chat ID Anda (<code>{chat_id}</code>) bukan admin terdaftar.",
+        )
+        return
+
+    if cmd == "/status":
+        reply = await asyncio.to_thread(_get_status_reply)
+        await _send_reply(client, chat_id, reply)
+        return
+
+    if cmd in ("/cari", "/tokopedia", "/tiktok"):
+        if not arg:
+            await _send_reply(
+                client,
+                chat_id,
+                f"Masukkan kata kunci setelah perintah, contoh:\n<code>{cmd} sepatu lari</code>",
+            )
+            return
+
+        mp = "tiktok" if cmd == "/tiktok" else "tokopedia"
+        label = "TikTok Shop" if mp == "tiktok" else "Tokopedia"
+        await _send_reply(
+            client,
+            chat_id,
+            f"Sedang mencari <code>{html.escape(arg)}</code> di {label}...",
+        )
+        res = await asyncio.to_thread(scrape_search, arg, 5, "default", mp)
+        reply = _format_products_reply(arg, mp, res)
+        await _send_reply(client, chat_id, reply)
+        return
+
+    if cmd_lower in ("tes", "test", "ping", "hai", "halo", "hi"):
+        await _send_reply(
+            client,
+            chat_id,
+            "Bot <b>@MarketRadarIDBot</b> aktif dan siap! Ketik <code>/help</code> untuk melihat daftar perintah.",
+        )
+        return
+
+    await _send_reply(
+        client,
+        chat_id,
+        "Perintah belum dikenali. Ketik <code>/help</code> untuk melihat daftar perintah.",
+    )
+
+
+async def _poll_loop() -> None:
+    tok = _get_token()
+    base_url = f"https://api.telegram.org/bot{tok}"
+    offset = 0
+    startup_ts = int(time.time())
+    print("[TelegramBot] Polling listener aktif.")
+
+    async with httpx.AsyncClient(timeout=35.0) as client:
+        while True:
+            try:
+                resp = await client.get(
+                    f"{base_url}/getUpdates",
+                    params={"offset": offset, "timeout": 25},
+                )
+                if resp.status_code != 200:
+                    print(f"[TelegramBot] getUpdates HTTP {resp.status_code}: {resp.text[:150]}")
+                    await asyncio.sleep(5)
+                    continue
+
+                data = resp.json()
+                for upd in data.get("result") or []:
+                    upd_id = upd.get("update_id", 0)
+                    offset = max(offset, upd_id + 1)
+                    msg = upd.get("message")
+                    if not msg:
+                        continue
+                    # Lewati pesan lama sebelum server nyala (> 120 detik lalu)
+                    if msg.get("date", 0) < startup_ts - 120:
+                        continue
+                    asyncio.create_task(_handle_message(client, msg))
+            except asyncio.CancelledError:
+                print("[TelegramBot] Polling listener dihentikan.")
+                raise
+            except Exception as e:
+                print(f"[TelegramBot] Polling error: {e}")
+                await asyncio.sleep(5)
+
+
+def start_telegram_bot() -> None:
+    global _bot_task
+    if not _is_configured():
+        print("[TelegramBot] Token belum dikonfigurasi, polling dilewati.")
+        return
+    if _bot_task is None or _bot_task.done():
+        _bot_task = asyncio.create_task(_poll_loop())
+
+
+async def stop_telegram_bot() -> None:
+    global _bot_task
+    if _bot_task and not _bot_task.done():
+        _bot_task.cancel()
+        try:
+            await _bot_task
+        except asyncio.CancelledError:
+            pass
+    _bot_task = None

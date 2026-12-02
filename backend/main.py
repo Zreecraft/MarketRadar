@@ -16,6 +16,7 @@ from models import User, SearchHistory, Product, Review, ProductSnapshot, Passwo
 from routers import auth, search, history, products, reports, export, admin, merge
 from services.ratelimit import limiter
 from services.scheduler import init_scheduler, shutdown_scheduler
+from services.telegram_bot import start_telegram_bot, stop_telegram_bot
 
 _image_cache: OrderedDict[str, dict] = OrderedDict()
 MAX_IMAGE_CACHE = 200
@@ -38,7 +39,9 @@ Base.metadata.create_all(bind=engine)
 @asynccontextmanager
 async def lifespan(app):
     init_scheduler()
+    start_telegram_bot()
     yield
+    await stop_telegram_bot()
     shutdown_scheduler()
 
 
