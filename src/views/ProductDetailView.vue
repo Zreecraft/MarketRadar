@@ -238,7 +238,7 @@
             </button>
             <div v-else-if="reviewsLoading" class="flex items-center gap-2 text-sm text-accent">
               <svg class="animate-spin w-4 h-4" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path></svg>
-              Mengambil dari {{ product?.marketplace === 'shopee' ? 'Shopee' : 'Tokopedia' }}...
+              Mengambil dari {{ product?.marketplace === 'tiktok' ? 'TikTok Shop' : (product?.marketplace === 'shopee' ? 'Shopee' : 'Tokopedia') }}...
             </div>
             <span v-else class="text-xs px-2 py-1 bg-accent-lighter text-accent rounded-full font-medium">Live Data</span>
           </div>
@@ -368,9 +368,9 @@ const renderChart = async () => {
   if (!chartCanvas.value || chartData.value.length === 0) return
   if (chartInstance) chartInstance.destroy()
 
-  const isShopee = product.value?.marketplace === 'shopee'
-  const mainColor = isShopee ? '#EE4D2D' : '#0D9488'
-  const mainBg = isShopee ? 'rgba(238, 77, 45, 0.1)' : 'rgba(13, 148, 136, 0.1)'
+  const mp = product.value?.marketplace
+  const mainColor = mp === 'tiktok' ? '#EC4899' : (mp === 'shopee' ? '#EE4D2D' : '#0D9488')
+  const mainBg = mp === 'tiktok' ? 'rgba(236, 72, 153, 0.1)' : (mp === 'shopee' ? 'rgba(238, 77, 45, 0.1)' : 'rgba(13, 148, 136, 0.1)')
 
   const ctx = chartCanvas.value.getContext('2d')
   chartInstance = new Chart(ctx, {
