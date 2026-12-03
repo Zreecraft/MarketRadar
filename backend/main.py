@@ -5,9 +5,9 @@ import ipaddress
 import os
 import socket
 from urllib.parse import urlsplit
-from fastapi import FastAPI, Query, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 import httpx
 from slowapi import _rate_limit_exceeded_handler
@@ -102,9 +102,17 @@ app.include_router(merge.router)
 static_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 app.mount("/static", StaticFiles(directory=static_dir), name="static")
 
+_dist_dir = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "dist"))
+_dist_assets = os.path.join(_dist_dir, "assets")
+if os.path.isdir(_dist_assets):
+    app.mount("/assets", StaticFiles(directory=_dist_assets), name="assets")
+
 
 @app.get("/")
 def root():
+    index_html = os.path.join(_dist_dir, "index.html")
+    if os.path.isfile(index_html):
+        return FileResponse(index_html)
     info = {
         "name": "MarketRadar API",
         "version": "1.0.0",
@@ -268,3 +276,13 @@ async def proxy_image(url: str = Query(..., max_length=1500)):
         pass
 
     return Response(content=_FALLBACK_SVG.encode(), media_type="image/svg+xml")
+
+
+@app.get("/{full_path:path}", include_in_schema=False)
+def serve_spa(full_path: str):
+    if full_path.startswith(("api/", "static/", "assets/")):
+        raise HTTPException(status_code=404, detail="Not found")
+    index_html = os.path.join(_dist_dir, "index.html")
+    if os.path.isfile(index_html):
+        return FileResponse(index_html)
+    raise HTTPException(status_code=404, detail="Not found")

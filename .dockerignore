@@ -1,0 +1,12 @@
+node_modules
+dist
+.git
+.vscode
+backend/venv
+backend/.env
+backend/marketradar.db
+backend/marketradar.db-*
+backend/backups
+backend/static/image_cache
+backend/__pycache__
+backend/**/__pycache__
