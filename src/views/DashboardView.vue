@@ -828,15 +828,21 @@ const renderComparisonCharts = async () => {
   const allProducts = searchStore.currentProducts || []
   if (allProducts.length === 0) return
 
-  const topoProducts = allProducts.filter(p => p.marketplace === 'tokopedia')
-  const shopeeProducts = allProducts.filter(p => p.marketplace === 'shopee')
+  const groups = [
+    { key: 'tokopedia', label: 'Tokopedia', bg: 'rgba(13, 148, 136, 0.8)', border: '#0D9488' },
+    { key: 'tiktok', label: 'TikTok Shop', bg: 'rgba(236, 72, 153, 0.8)', border: '#EC4899' },
+    { key: 'shopee', label: 'Shopee', bg: 'rgba(238, 77, 45, 0.8)', border: '#EE4D2D' },
+  ].map(g => {
+    const list = allProducts.filter(p => (p.marketplace || 'tokopedia') === g.key)
+    const priced = list.filter(p => (p.price || 0) > 0)
+    const avgPrice = priced.length
+      ? Math.round(priced.reduce((s, p) => s + p.price, 0) / priced.length)
+      : 0
+    const totalSold = list.reduce((s, p) => s + (p.sold_count || 0), 0)
+    return { ...g, count: list.length, avgPrice, totalSold }
+  }).filter(g => g.count > 0)
 
-  if (topoProducts.length === 0 || shopeeProducts.length === 0) return
-
-  const topoAvgPrice = Math.round(topoProducts.reduce((s, p) => s + (p.price || 0), 0) / topoProducts.length)
-  const shopeeAvgPrice = Math.round(shopeeProducts.reduce((s, p) => s + (p.price || 0), 0) / shopeeProducts.length)
-  const topoTotalSold = topoProducts.reduce((s, p) => s + (p.sold_count || 0), 0)
-  const shopeeTotalSold = shopeeProducts.reduce((s, p) => s + (p.sold_count || 0), 0)
+  if (groups.length < 2) return
 
   if (priceChartInstance) priceChartInstance.destroy()
   if (volumeChartInstance) volumeChartInstance.destroy()
@@ -845,10 +851,14 @@ const renderComparisonCharts = async () => {
     type: 'bar',
     data: {
       labels: ['Rata-rata Harga'],
-      datasets: [
-        { label: 'Tokopedia', data: [topoAvgPrice], backgroundColor: 'rgba(13, 148, 136, 0.8)', borderColor: '#0D9488', borderWidth: 2, borderRadius: 6 },
-        { label: 'Shopee', data: [shopeeAvgPrice], backgroundColor: 'rgba(238, 77, 45, 0.8)', borderColor: '#EE4D2D', borderWidth: 2, borderRadius: 6 },
-      ]
+      datasets: groups.map(g => ({
+        label: g.label,
+        data: [g.avgPrice],
+        backgroundColor: g.bg,
+        borderColor: g.border,
+        borderWidth: 2,
+        borderRadius: 6,
+      })),
     },
     options: {
       responsive: true, maintainAspectRatio: false,
@@ -861,10 +871,14 @@ const renderComparisonCharts = async () => {
     type: 'bar',
     data: {
       labels: ['Total Terjual'],
-      datasets: [
-        { label: 'Tokopedia', data: [topoTotalSold], backgroundColor: 'rgba(13, 148, 136, 0.8)', borderColor: '#0D9488', borderWidth: 2, borderRadius: 6 },
-        { label: 'Shopee', data: [shopeeTotalSold], backgroundColor: 'rgba(238, 77, 45, 0.8)', borderColor: '#EE4D2D', borderWidth: 2, borderRadius: 6 },
-      ]
+      datasets: groups.map(g => ({
+        label: g.label,
+        data: [g.totalSold],
+        backgroundColor: g.bg,
+        borderColor: g.border,
+        borderWidth: 2,
+        borderRadius: 6,
+      })),
     },
     options: {
       responsive: true, maintainAspectRatio: false,
