@@ -15,9 +15,26 @@ import config  # pastikan .env dimuat lebih dulu
 from database import SessionLocal
 from models import SearchHistory, Product
 from scraper.adapter import scrape_search
+from services.quota import (
+    DAILY_SEARCH_LIMIT,
+    find_shared_daily_search,
+    today_wib_str,
+)
 
 _bot_task: asyncio.Task | None = None
 _chat_rate_log: dict[str, list[float]] = {}
+_chat_daily_used: dict[str, int] = {}
+
+
+def _get_chat_daily_remaining(chat_id: int | str) -> int:
+    key = f"{chat_id}:{today_wib_str()}"
+    used = _chat_daily_used.get(key, 0)
+    return max(0, DAILY_SEARCH_LIMIT - used)
+
+
+def _consume_chat_daily_quota(chat_id: int | str) -> None:
+    key = f"{chat_id}:{today_wib_str()}"
+    _chat_daily_used[key] = _chat_daily_used.get(key, 0) + 1
 
 
 def _allow_chat_search(chat_id: int | str, limit: int = 5, window_sec: int = 60) -> bool:
@@ -195,12 +212,49 @@ async def _handle_message(client: httpx.AsyncClient, message: dict) -> None:
 
         mp = "tiktok" if cmd == "/tiktok" else "tokopedia"
         label = "TikTok Shop" if mp == "tiktok" else "Tokopedia"
+
+        # Cek shared daily cache dulu (0 kuota jika sudah ada di DB hari ini)
+        db = SessionLocal()
+        try:
+            shared_search, shared_prods = find_shared_daily_search(db, arg, mp, "8", 5)
+            if shared_search and shared_prods:
+                cached_res = {
+                    "products": [
+                        {
+                            "name": p.name,
+                            "price": p.price,
+                            "sold_count": p.sold_count,
+                            "rating": p.rating,
+                            "shop_name": p.shop_name,
+                            "shopee_url": p.shopee_url,
+                        }
+                        for p in shared_prods[:5]
+                    ],
+                    "error": None,
+                }
+                reply = _format_products_reply(arg, mp, cached_res)
+                await _send_reply(client, chat_id, reply)
+                return
+        finally:
+            db.close()
+
+        # Jika belum ada di DB hari ini, cek kuota harian 3x/hari untuk non-admin
+        if not _is_authorized(chat_id) and _get_chat_daily_remaining(chat_id) <= 0:
+            await _send_reply(
+                client,
+                chat_id,
+                f"Batas riset keyword baru hari ini ({DAILY_SEARCH_LIMIT}/{DAILY_SEARCH_LIMIT}) sudah tercapai. Anda masih bisa mencari keyword yang sudah tersedia hari ini atau coba lagi besok.",
+            )
+            return
+
         await _send_reply(
             client,
             chat_id,
             f"Sedang mencari <code>{html.escape(arg)}</code> di {label}...",
         )
         res = await asyncio.to_thread(scrape_search, arg, 5, "8", mp)
+        if not _is_authorized(chat_id) and (res.get("products") or []):
+            _consume_chat_daily_quota(chat_id)
         reply = _format_products_reply(arg, mp, res)
         await _send_reply(client, chat_id, reply)
         return
