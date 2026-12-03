@@ -212,7 +212,9 @@ class ProductResponse(BaseModel):
         original_url = shopee_url
 
         if shopee_url:
-            if "-i." in shopee_url:
+            if "tiktok.com" in shopee_url:
+                shop_url = ""
+            elif "shopee.co.id" in shopee_url and "-i." in shopee_url:
                 try:
                     parts = shopee_url.split("-i.")
                     if len(parts) > 1:
@@ -222,7 +224,7 @@ class ProductResponse(BaseModel):
                             shop_url = f"https://shopee.co.id/shop/{shop_id}"
                 except Exception:
                     pass
-            elif "/product/" in shopee_url:
+            elif "shopee.co.id" in shopee_url and "/product/" in shopee_url:
                 try:
                     parts = shopee_url.split("/product/")
                     if len(parts) > 1:
