@@ -278,18 +278,14 @@ async def proxy_image(url: str = Query(..., max_length=1500)):
     return Response(content=_FALLBACK_SVG.encode(), media_type="image/svg+xml")
 
 
-@app.get("/favicon.svg", include_in_schema=False)
-def favicon():
-    fav = os.path.join(_dist_dir, "favicon.svg")
-    if os.path.isfile(fav):
-        return FileResponse(fav, media_type="image/svg+xml")
-    raise HTTPException(status_code=404, detail="Not found")
-
-
 @app.get("/{full_path:path}", include_in_schema=False)
 def serve_spa(full_path: str):
     if full_path.startswith(("api/", "static/", "assets/")):
         raise HTTPException(status_code=404, detail="Not found")
+    if full_path and ".." not in full_path:
+        candidate = os.path.join(_dist_dir, full_path)
+        if os.path.isfile(candidate):
+            return FileResponse(candidate)
     index_html = os.path.join(_dist_dir, "index.html")
     if os.path.isfile(index_html):
         return FileResponse(index_html)
