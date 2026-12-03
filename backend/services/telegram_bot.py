@@ -110,7 +110,10 @@ def _format_products_reply(keyword: str, marketplace: str, res: dict) -> str:
         url = p.get("shopee_url") or ""
         if "shop-id.tokopedia.com" in url and p.get("name"):
             from urllib.parse import quote_plus
-            url = f"https://www.tokopedia.com/search?q={quote_plus(p.get('name'))}"
+            url = f"https://www.tokopedia.com/search?q={quote_plus(p.get('name')[:80])}"
+        elif "tiktok.com/view/product/" in url and p.get("name"):
+            from urllib.parse import quote_plus
+            url = f"https://www.tiktok.com/search?q={quote_plus(p.get('name')[:80])}"
         price_str = f"Rp {price:,}".replace(",", ".")
         entry = (
             f"{i}. <b>{name}</b>\n"

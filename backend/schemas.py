@@ -212,7 +212,13 @@ class ProductResponse(BaseModel):
         original_url = shopee_url
 
         if shopee_url:
-            if "tiktok.com" in shopee_url:
+            from urllib.parse import quote_plus
+            if "tiktok.com/view/product/" in shopee_url:
+                if p.name:
+                    product_url = f"https://www.tiktok.com/search?q={quote_plus(p.name[:80])}"
+                    original_url = product_url
+                shop_url = ""
+            elif "tiktok.com" in shopee_url:
                 shop_url = ""
             elif "shopee.co.id" in shopee_url and "-i." in shopee_url:
                 try:
@@ -234,8 +240,10 @@ class ProductResponse(BaseModel):
                 except Exception:
                     pass
             elif "shop-id.tokopedia.com" in shopee_url:
+                if p.name:
+                    product_url = f"https://www.tokopedia.com/search?q={quote_plus(p.name[:80])}"
+                    original_url = product_url
                 if p.shop_name:
-                    from urllib.parse import quote_plus
                     shop_url = f"https://www.tokopedia.com/search?st=shop&q={quote_plus(p.shop_name)}"
             elif "tokopedia.com/" in shopee_url:
                 try:
