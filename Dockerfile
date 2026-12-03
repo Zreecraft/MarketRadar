@@ -4,6 +4,7 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci
 COPY index.html vite.config.* tailwind.config.* postcss.config.* ./
+COPY public ./public
 COPY src ./src
 RUN npm run build
 
