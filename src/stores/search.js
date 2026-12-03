@@ -122,6 +122,7 @@ export const useSearchStore = defineStore('search', () => {
   async function search(keyword, sort_by = 'default', product_limit = 10, review_limit = 10, marketplace = 'tokopedia') {
     isLoading.value = true
     error.value = null
+    _setSyncNotice('running', `Mencari "${keyword}" sedang dijalankan...`)
     try {
       console.log('[Search] Searching:', keyword, 'sort_by:', sort_by, 'product_limit:', product_limit, 'review_limit:', review_limit, 'marketplace:', marketplace)
       const res = await api.post('/search', { keyword, sort_by, product_limit, review_limit, marketplace })
@@ -145,10 +146,17 @@ export const useSearchStore = defineStore('search', () => {
       console.log('[Search] Fallback mode:', isFallback.value)
       await fetchHistory()
       fetchQuota()
+      if (res.data?.scraper_error && (!res.data?.products || res.data.products.length === 0)) {
+        _setSyncNotice('error', formatFriendlyError(res.data.scraper_error), 6000)
+      } else {
+        const cnt = res.data?.products?.length ?? 0
+        _setSyncNotice('success', `Pencarian "${keyword}" selesai (${cnt} produk).`, 5000)
+      }
       return res.data
     } catch (e) {
       const msg = e.response?.data?.detail || 'Gagal melakukan pencarian. Pastikan backend berjalan.'
       error.value = msg
+      _setSyncNotice('error', msg, 6000)
       console.error('[Search] Error:', msg)
       throw e
     } finally {
