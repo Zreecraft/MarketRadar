@@ -65,9 +65,9 @@ const notice = computed(() => searchStore.syncNotice)
 
 const titleText = computed(() => {
   if (!notice.value) return ''
-  if (notice.value.type === 'running') return 'Sinkronisasi Berjalan'
-  if (notice.value.type === 'success') return 'Sinkronisasi Selesai'
-  return 'Sinkronisasi Gagal'
+  if (notice.value.type === 'running') return 'Proses Berjalan'
+  if (notice.value.type === 'success') return 'Proses Selesai'
+  return 'Proses Gagal'
 })
 
 const bannerClass = computed(() => {
