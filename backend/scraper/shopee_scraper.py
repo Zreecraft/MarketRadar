@@ -36,7 +36,20 @@ _dead_lock = threading.Lock()
 
 def _is_quota_error(err_msg: str) -> bool:
     m = (err_msg or "").lower()
-    return "monthly" in m or "hard limit" in m or "usage limit" in m
+    return any(
+        k in m
+        for k in (
+            "monthly",
+            "hard limit",
+            "usage limit",
+            "remaining usage",
+            "isn't enough",
+            "billing cycle",
+            "paid plan",
+            "exceeded",
+            "insufficient",
+        )
+    )
 
 
 def _blacklist_token(token: str, err_msg: str):

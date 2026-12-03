@@ -10,8 +10,15 @@ export function formatFriendlyError(rawMsg) {
   if (lower.includes('jam lalu')) {
     return 'Koneksi ke marketplace sedang terkendala, sehingga data yang tampil adalah data tersimpan sebelumnya.'
   }
-  if (lower.includes('tokopedia:') && lower.includes('shopee:')) {
-    return 'Data Tokopedia dan Shopee sedang tidak dapat diambil saat ini. Silakan coba beberapa saat lagi.'
+  if (lower.includes('tokopedia:') && (lower.includes('tiktok') || lower.includes('shopee:'))) {
+    const other = lower.includes('tiktok') ? 'TikTok Shop' : 'Shopee'
+    return `Data Tokopedia dan ${other} sedang tidak dapat diambil saat ini. Silakan coba beberapa saat lagi.`
+  }
+  if (lower.includes('tiktok')) {
+    if (lower.includes('kuota') || lower.includes('limit') || lower.includes('usage') || lower.includes('billing') || lower.includes('paid plan')) {
+      return 'Kuota layanan TikTok Shop sedang penuh/habis. Gunakan Tokopedia untuk hasil yang lebih stabil.'
+    }
+    return 'Data TikTok Shop sedang tidak dapat diambil saat ini. Silakan coba lagi atau gunakan Tokopedia.'
   }
   if (lower.includes('shopee:') && (lower.includes('403') || lower.includes('90309999') || lower.includes('menolak') || lower.includes('tidak ada produk') || lower.includes('kuota'))) {
     return 'Data Tokopedia berhasil dimuat. Data Shopee sementara tidak tersedia karena sedang dibatasi oleh sistem Shopee.'
@@ -20,7 +27,7 @@ export function formatFriendlyError(rawMsg) {
     return 'Shopee sedang membatasi akses otomatis saat ini sehingga data Shopee belum bisa diambil. Gunakan Tokopedia untuk hasil yang lebih stabil.'
   }
   if (lower.includes('kuota') || lower.includes('monthly') || lower.includes('limit')) {
-    return 'Batas layanan pengambilan data Shopee sedang penuh. Silakan coba lagi nanti atau gunakan Tokopedia.'
+    return 'Batas layanan pengambilan data sedang penuh. Silakan coba lagi nanti atau gunakan Tokopedia.'
   }
   if (lower.includes('timeout') || lower.includes('3 menit')) {
     return 'Proses pengambilan data terlalu lama karena marketplace sedang sibuk. Silakan coba lagi sebentar.'
