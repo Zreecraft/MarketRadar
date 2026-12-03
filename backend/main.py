@@ -160,6 +160,21 @@ _FALLBACK_SVG = (
 )
 
 
+def _detect_image_mime(data: bytes) -> str | None:
+    """Deteksi tipe MIME gambar asli dari magic bytes (berguna untuk CDN yang kirim octet-stream)."""
+    if len(data) < 12:
+        return None
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
 @app.get("/api/proxy-image")
 async def proxy_image(url: str = Query(..., max_length=1500)):
     if not _is_safe_image_url(url):
@@ -188,11 +203,16 @@ async def proxy_image(url: str = Query(..., max_length=1500)):
                         break
                     current_url = loc
                     continue
-                if resp.status_code == 200:
-                    content_type = resp.headers.get("content-type", "image/jpeg").split(";")[0].strip().lower()
-                    if content_type.startswith("image/") and "svg" not in content_type and len(resp.content) <= MAX_IMAGE_BYTES:
-                        _cache_image(url, resp.content, content_type)
-                        return Response(content=resp.content, media_type=content_type, headers={"Cache-Control": "public, max-age=86400"})
+                if resp.status_code == 200 and len(resp.content) <= MAX_IMAGE_BYTES:
+                    content_type = resp.headers.get("content-type", "").split(";")[0].strip().lower()
+                    mime = None
+                    if content_type.startswith("image/") and "svg" not in content_type:
+                        mime = content_type
+                    elif content_type in ("", "binary/octet-stream", "application/octet-stream"):
+                        mime = _detect_image_mime(resp.content)
+                    if mime:
+                        _cache_image(url, resp.content, mime)
+                        return Response(content=resp.content, media_type=mime, headers={"Cache-Control": "public, max-age=86400"})
                 break
     except Exception:
         pass
