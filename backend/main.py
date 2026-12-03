@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 from collections import OrderedDict
+import hashlib
 import ipaddress
 import os
 import socket
@@ -175,6 +176,48 @@ def _detect_image_mime(data: bytes) -> str | None:
     return None
 
 
+_EXT_BY_MIME = {
+    "image/jpeg": ".jpg",
+    "image/png": ".png",
+    "image/webp": ".webp",
+    "image/gif": ".gif",
+}
+_MIME_BY_EXT = {v: k for k, v in _EXT_BY_MIME.items()}
+_DISK_CACHE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "image_cache")
+
+
+def _disk_cache_key(url: str) -> str:
+    return hashlib.sha256(url.encode("utf-8")).hexdigest()
+
+
+def _load_disk_image(url: str) -> tuple[bytes, str] | None:
+    if not os.path.isdir(_DISK_CACHE_DIR):
+        return None
+    key = _disk_cache_key(url)
+    for ext, mime in _MIME_BY_EXT.items():
+        path = os.path.join(_DISK_CACHE_DIR, f"{key}{ext}")
+        if os.path.isfile(path):
+            try:
+                with open(path, "rb") as f:
+                    return f.read(), mime
+            except Exception:
+                return None
+    return None
+
+
+def _save_disk_image(url: str, data: bytes, mime: str) -> None:
+    ext = _EXT_BY_MIME.get(mime)
+    if not ext:
+        return
+    try:
+        os.makedirs(_DISK_CACHE_DIR, exist_ok=True)
+        path = os.path.join(_DISK_CACHE_DIR, f"{_disk_cache_key(url)}{ext}")
+        with open(path, "wb") as f:
+            f.write(data)
+    except Exception:
+        pass
+
+
 @app.get("/api/proxy-image")
 async def proxy_image(url: str = Query(..., max_length=1500)):
     if not _is_safe_image_url(url):
@@ -183,7 +226,13 @@ async def proxy_image(url: str = Query(..., max_length=1500)):
     if url in _image_cache:
         _image_cache.move_to_end(url)
         cached = _image_cache[url]
-        return Response(content=cached["data"], media_type=cached["type"], headers={"Cache-Control": "public, max-age=86400"})
+        return Response(content=cached["data"], media_type=cached["type"], headers={"Cache-Control": "public, max-age=604800"})
+
+    disk_hit = _load_disk_image(url)
+    if disk_hit:
+        data_bytes, mime = disk_hit
+        _cache_image(url, data_bytes, mime)
+        return Response(content=data_bytes, media_type=mime, headers={"Cache-Control": "public, max-age=604800"})
 
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
@@ -212,7 +261,8 @@ async def proxy_image(url: str = Query(..., max_length=1500)):
                         mime = _detect_image_mime(resp.content)
                     if mime:
                         _cache_image(url, resp.content, mime)
-                        return Response(content=resp.content, media_type=mime, headers={"Cache-Control": "public, max-age=86400"})
+                        _save_disk_image(url, resp.content, mime)
+                        return Response(content=resp.content, media_type=mime, headers={"Cache-Control": "public, max-age=604800"})
                 break
     except Exception:
         pass

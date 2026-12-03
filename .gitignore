@@ -36,3 +36,5 @@ backups/
 backend/experimental_lab/.venv_lab/
 backend/experimental_lab/raw_samples/
 backend/experimental_lab/results/
+
+backend/static/image_cache/
