@@ -233,6 +233,10 @@ class ProductResponse(BaseModel):
                             shop_url = f"https://shopee.co.id/shop/{ids[0]}"
                 except Exception:
                     pass
+            elif "shop-id.tokopedia.com" in shopee_url:
+                if p.shop_name:
+                    from urllib.parse import quote_plus
+                    shop_url = f"https://www.tokopedia.com/search?st=shop&q={quote_plus(p.shop_name)}"
             elif "tokopedia.com/" in shopee_url:
                 try:
                     from urllib.parse import urlsplit
