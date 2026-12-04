@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /admin-dashboard
+Disallow: /loading
+
+User-agent: GPTBot
+Allow: /
+
+Sitemap: https://marketradar-web.up.railway.app/sitemap.xml

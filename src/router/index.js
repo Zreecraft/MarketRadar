@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { applySeo } from './seo'
 
 const routes = [
   {
@@ -16,8 +17,8 @@ const routes = [
   {
     path: '/',
     name: 'Home',
-    component: () => import('../views/HomeView.vue'),
-    meta: { requiresAuth: true }
+    component: () => import('../views/RootView.vue'),
+    meta: { public: true }
   },
   {
     path: '/loading',
@@ -85,6 +86,10 @@ router.beforeEach((to, from, next) => {
   } else {
     next()
   }
+})
+
+router.afterEach((to) => {
+  applySeo(to.name, to.fullPath)
 })
 
 export default router
