@@ -1,33 +1,46 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1264 1264" width="1264" height="1264" fill="none">
   <defs>
-    <linearGradient id="arrowGrad" x1="0%" y1="100%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#0D9488"/>
-      <stop offset="100%" stop-color="#14B8A6"/>
+    <linearGradient id="mrRing" gradientUnits="userSpaceOnUse" x1="140" y1="140" x2="900" y2="900">
+      <stop offset="0" stop-color="#0A5459"/>
+      <stop offset="0.35" stop-color="#0B8A76"/>
+      <stop offset="0.7" stop-color="#03CE8E"/>
+      <stop offset="1" stop-color="#00E68F"/>
+    </linearGradient>
+    <linearGradient id="mrLetters" gradientUnits="userSpaceOnUse" x1="274" y1="540" x2="996" y2="800">
+      <stop offset="0" stop-color="#0A5459"/>
+      <stop offset="0.4" stop-color="#0C8A74"/>
+      <stop offset="0.75" stop-color="#04C88A"/>
+      <stop offset="1" stop-color="#00E28E"/>
+    </linearGradient>
+    <linearGradient id="mrSwoosh" gradientUnits="userSpaceOnUse" x1="182" y1="770" x2="1005" y2="622">
+      <stop offset="0" stop-color="#00E68F"/>
+      <stop offset="0.55" stop-color="#00DD8B"/>
+      <stop offset="1" stop-color="#0BC98D"/>
+    </linearGradient>
+    <linearGradient id="mrWifi" gradientUnits="userSpaceOnUse" x1="863" y1="470" x2="1091" y2="500">
+      <stop offset="0" stop-color="#0AC98D"/>
+      <stop offset="1" stop-color="#00E68F"/>
     </linearGradient>
   </defs>
 
-  <!-- Background -->
-  <rect width="200" height="200" rx="40" fill="#F0FDFA"/>
-  <rect x="4" y="4" width="192" height="192" rx="36" fill="none" stroke="#E2E8F0" stroke-width="2"/>
+  <!-- Disk + ring -->
+  <circle cx="632" cy="632" r="620" fill="#FFFFFF"/>
+  <circle cx="632" cy="632" r="588" stroke="url(#mrRing)" stroke-width="64" fill="none"/>
 
-  <!-- Radar rings -->
-  <circle cx="100" cy="100" r="75" stroke="#99F6E4" stroke-width="1.5" fill="none"/>
-  <circle cx="100" cy="100" r="55" stroke="#99F6E4" stroke-width="1" stroke-dasharray="6 4" fill="none"/>
-  <circle cx="100" cy="100" r="35" stroke="#5EEAD4" stroke-width="1.5" fill="none"/>
+  <!-- M -->
+  <path fill="url(#mrLetters)" d="M274 505 H344 L452 645 L560 505 H630 V800 H560 V617 L452 757 L344 617 V800 H274 Z"/>
 
-  <!-- Crosshair -->
-  <line x1="100" y1="25" x2="100" y2="175" stroke="#99F6E4" stroke-width="1"/>
-  <line x1="25" y1="100" x2="175" y2="100" stroke="#99F6E4" stroke-width="1"/>
+  <!-- R -->
+  <path fill="url(#mrLetters)" fill-rule="evenodd" d="M650 505 H855 A82 82 0 0 1 937 587 V618 A82 82 0 0 1 855 700 H720 V825 H650 Z M720 570 H840 A32 32 0 0 1 872 602 V603 A32 32 0 0 1 840 635 H720 Z"/>
+  <path fill="url(#mrLetters)" d="M740 650 H850 L1010 825 H900 Z"/>
 
-  <!-- Dark trend lines (zigzag pattern) -->
-  <polyline points="35,140 55,100 75,130 95,65 115,85 135,40 155,55" stroke="#1E293B" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-  <polyline points="35,60 55,100 75,70 95,135 115,115 135,160 155,145" stroke="#1E293B" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <!-- Orbit swoosh -->
+  <path fill="url(#mrSwoosh)" d="M182 700 C215 752 275 793 340 789 C430 785 510 765 600 747 C700 730 790 700 880 668 C920 653 960 640 1005 622 C960 655 920 687 880 702 C790 735 700 765 600 793 C510 815 430 837 340 841 C280 845 200 780 182 700 Z"/>
 
-  <!-- Teal arrow going up-right -->
-  <line x1="65" y1="135" x2="150" y2="45" stroke="url(#arrowGrad)" stroke-width="5" stroke-linecap="round"/>
-  <polygon points="150,45 138,48 147,57" fill="#0D9488"/>
-
-  <!-- Center dot -->
-  <circle cx="100" cy="100" r="8" fill="#0D9488"/>
-  <circle cx="100" cy="100" r="4" fill="white"/>
+  <!-- Signal arcs -->
+  <g stroke="url(#mrWifi)" stroke-width="26" stroke-linecap="round" fill="none">
+    <path d="M863 463 A176 176 0 0 1 997 550"/>
+    <path d="M869 409 A230 230 0 0 1 1044 523"/>
+    <path d="M875 355 A284 284 0 0 1 1091 496"/>
+  </g>
 </svg>

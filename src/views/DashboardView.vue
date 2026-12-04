@@ -410,6 +410,10 @@
     </main>
 
     <footer class="pt-6 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] text-center text-xs text-text-muted border-t border-border-light bg-bg-card">
+      <div class="flex items-center justify-center gap-2 mb-1.5">
+        <img src="../assets/logo.svg" alt="MarketRadar" class="w-5 h-5 rounded-full" />
+        <span class="font-semibold text-text-secondary">MarketRadar</span>
+      </div>
       <p>&copy; 2024 MarketRadar. All rights reserved.</p>
     </footer>
 
